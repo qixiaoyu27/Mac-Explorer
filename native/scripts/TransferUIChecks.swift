@@ -49,6 +49,7 @@ import ObjectiveC
     defer { browser.stopObserving(); window.close(); board.releaseGlobally(); defaults.removePersistentDomain(forName: suite); try? fm.removeItem(at: root) }
     var checks: [String] = []
     func check(_ value: @autoclosure () throws -> Bool, _ text: String) throws { guard try value() else { throw NativeSmoke.Failure(description: text) }; checks.append(text) }
+    try check(FileIconView().registeredDraggedTypes.isEmpty, "Read-only file icons leave incoming drops to the file pane")
     func until(line: Int = #line, _ predicate: () -> Bool) async throws {
       let deadline = Date().addingTimeInterval(8)
       while !predicate() { guard Date() < deadline else { throw NativeSmoke.Failure(description: "Transfer UI timed out at line \(line), after \(checks.count) checks") }; try await Task.sleep(nanoseconds: 20_000_000) }

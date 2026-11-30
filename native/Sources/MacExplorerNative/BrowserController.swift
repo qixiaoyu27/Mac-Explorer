@@ -431,7 +431,8 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     collection.register(ExplorerGroupItem.self, forItemWithIdentifier: NSUserInterfaceItemIdentifier("group"))
     collection.register(IconItem.self, forItemWithIdentifier: NSUserInterfaceItemIdentifier("file")); collection.setAccessibilityLabel(NL("文件图标"))
     content.install(mode == .details ? table : collection)
-    table.registerForDraggedTypes([.fileURL]); collection.registerForDraggedTypes([.fileURL])
+    let dropTypes = [.fileURL] + ArchiveDrag.dropTypes
+    table.registerForDraggedTypes(dropTypes); collection.registerForDraggedTypes(dropTypes)
     table.setDraggingSourceOperationMask([.copy, .move], forLocal: true); table.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
     collection.setDraggingSourceOperationMask([.copy, .move], forLocal: true); collection.setDraggingSourceOperationMask([.copy, .move], forLocal: false)
     table.previewSelection = { [weak self] in self?.previewSelected() }; collection.previewSelection = table.previewSelection
@@ -780,13 +781,13 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
       Task { @MainActor [weak self] in _ = await self?.pinFolders(urls, at: index) }; return !urls.isEmpty
     }
-    let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    guard !urls.isEmpty else { return false }
     if target.absoluteString == "explorer://airdrop" {
+      let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+      guard !urls.isEmpty else { return false }
       guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else { operationError = NL("隔空投送不可用"); render(); return false }
       service.perform(withItems: urls); return true
     }
-    runFileTransfer(urls, to: target, move: operation == .move); return true
+    return acceptFiles(info, at: target, fromTab: true)
   }
   private func layoutSidebarRows() {
     let width = sidebarScroll.contentSize.width
@@ -2333,7 +2334,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     }
   }
   func syncMenuShortcuts() {
-    let mapping: [Selector: String] = [#selector(undo(_:)): "undo", #selector(redo(_:)): "redo", #selector(newTab): "new-tab", #selector(closeTab as () -> Void): "close-tab", #selector(openSelected): "open", #selector(previewSelected): "quick-look", #selector(back): "back", #selector(forward): "forward", #selector(up): "parent", #selector(focusAddress): "address", #selector(focusSearch): "search", #selector(reload): "refresh"]
+    let mapping: [Selector: String] = [#selector(undo(_:)): "undo", #selector(redo(_:)): "redo", #selector(newTab): "new-tab", #selector(ApplicationDelegate.closeCurrentWindow): "close-tab", #selector(openSelected): "open", #selector(previewSelected): "quick-look", #selector(back): "back", #selector(forward): "forward", #selector(up): "parent", #selector(focusAddress): "address", #selector(focusSearch): "search", #selector(reload): "refresh"]
     for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
       for item in menu.items {
         guard let action = item.action, let id = mapping[action] else { continue }
@@ -2356,7 +2357,9 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func dropOperation(_ info: NSDraggingInfo, target: URL, fromTab: Bool = false) -> NSDragOperation {
     guard !busy, fromTab || writable, target.isFileURL,
-          target.path != home.appendingPathComponent(".Trash").path, !target.path.hasPrefix(home.appendingPathComponent(".Trash").path + "/"), !target.pathComponents.contains(".Trashes"),
+          target.path != home.appendingPathComponent(".Trash").path, !target.path.hasPrefix(home.appendingPathComponent(".Trash").path + "/"), !target.pathComponents.contains(".Trashes") else { return [] }
+    if ArchiveDrag.source(of: info) != nil { return .copy }
+    guard
           let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty,
           !urls.contains(where: { $0.standardizedFileURL.path == target.standardizedFileURL.path }) else { return [] }
     return NSEvent.modifierFlags.contains(.option) || !info.draggingSourceOperationMask.contains(.move) ? .copy : .move
@@ -2401,8 +2404,17 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func acceptFiles(_ info: NSDraggingInfo, at target: URL, fromTab: Bool = false) -> Bool {
     let operation = dropOperation(info, target: target, fromTab: fromTab)
+    guard !operation.isEmpty else { return false }
+    if let drag = ArchiveDrag.source(of: info) {
+      let archive = drag.archive, members = drag.members
+      runOperation {
+        do { return try NativeArchives.extractDragged(archive, members: members, to: target) }
+        catch { return FileActionResult(succeeded: [], errors: [error.localizedDescription], changes: []) }
+      }
+      return true
+    }
     let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    guard !urls.isEmpty, !operation.isEmpty else { return false }
+    guard !urls.isEmpty else { return false }
     runFileTransfer(urls, to: target, move: operation == .move); return true
   }
   func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { finishedDragging(operation) }

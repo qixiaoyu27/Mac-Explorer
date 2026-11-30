@@ -93,9 +93,15 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     if smoke == nil && comparison == nil { window.setFrameAutosaveName("NativeExplorerWindow") }
     if smoke != nil || comparison != nil { window.setFrame(NSRect(x: 0, y: 0, width: 1180, height: 780), display: false) }
     Self.position(window, at: nil)
-    focusMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { event in
+    focusMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
       ExplorerFocus.keyboardVisible = event.type == .keyDown
       (NSApp.keyWindow?.firstResponder as? NSView)?.needsDisplay = true
+      if event.type == .keyDown, let self, let owner = NSApp.keyWindow, event.window === owner,
+         NativeArchiveWindow.owns(owner), self.canClose(owner),
+         ["Command+W", "Control+W"].contains(ExplorerShortcuts.key(event)) {
+        self.closeCurrentWindow()
+        return nil
+      }
       return event
     }
     if smoke == nil && comparison == nil { NativeUpdateCoordinator.current().startAutomaticChecks() }
@@ -359,7 +365,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     file.addItem(withTitle: NL("新建窗口"), action: #selector(newWindow), keyEquivalent: "n").target = self
     item(NL("新建选项卡"), #selector(BrowserController.newTab), "t", in: file)
     let choose = file.addItem(withTitle: NL("打开文件夹…"), action: #selector(chooseDirectory), keyEquivalent: ""); choose.target = self
-    item(NL("关闭选项卡"), #selector(BrowserController.closeTab), "w", in: file)
+    file.addItem(withTitle: NL("关闭选项卡"), action: #selector(closeCurrentWindow), keyEquivalent: "w").target = self
     file.addItem(.separator())
     item(NL("打开选中项目"), #selector(BrowserController.openSelected), "\r", in: file)
     item(NL("快速查看"), #selector(BrowserController.previewSelected), "y", in: file)
@@ -423,7 +429,20 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     if browser == nil { newWindow() }
     summon(); browser?.executeAction("settings")
   }
+  private func canClose(_ owner: NSWindow) -> Bool {
+    owner.styleMask.contains(.closable) && owner.attachedSheet == nil && NSApp.modalWindow == nil && !ExplorerDialogs.isPresenting(in: owner)
+  }
+  @objc func closeCurrentWindow() {
+    guard let owner = NSApp.keyWindow, canClose(owner) else { return }
+    if let controller = owner.contentViewController as? BrowserController { controller.closeTab() }
+    else { owner.performClose(nil) }
+  }
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(closeCurrentWindow) {
+      guard let owner = NSApp.keyWindow else { return false }
+      menuItem.title = owner.contentViewController is BrowserController ? NL("关闭选项卡") : NL("关闭窗口")
+      return canClose(owner)
+    }
     if menuItem.action == #selector(quitNormally) || menuItem.action == #selector(quitKeepingWindows) { return true }
     return window == nil || !ExplorerDialogs.isPresenting(in: window)
   }

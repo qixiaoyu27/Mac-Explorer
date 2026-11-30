@@ -31,16 +31,9 @@ public enum NativeArchives {
 
   public static func extract(_ input: URL, to destination: URL, selected: [String]? = nil, namedFolder: Bool = false) throws -> FileActionResult {
     let archive = try preview(input)
-    if let selected {
-      guard !selected.isEmpty, selected.count <= 10_000,
-            selected.allSatisfy({ member in !member.isEmpty && !member.contains("\0") && archive.entries.contains(where: { $0.path == member || $0.path.hasPrefix(member + "/") }) }) else { throw failure("无效的压缩包项目选择，请重新打开预览。") }
-    }
-    let target = try absolute(destination).resolvingSymlinksInPath()
-    guard try target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw failure("请选择解压目标文件夹。") }
-    let staging = try temporary(in: target, prefix: ".explorer-extract-")
+    let target = try extractionTarget(destination)
+    let staging = try stage(archive, in: target, selected: selected)
     defer { try? FileManager.default.removeItem(at: staging) }
-    // Decode completely before publishing so corrupt data never becomes visible at the destination.
-    _ = try native(["extract", archive.url.path, staging.path] + (selected ?? []), timeout: 300)
     let names = namedFolder ? [folderName(archive.url)] : try FileManager.default.contentsOfDirectory(atPath: staging.path).sorted()
     var succeeded: [URL] = [], errors: [String] = [], changes: [FileActionChange] = []
     for name in names {
@@ -55,6 +48,72 @@ public enum NativeArchives {
       }
     }
     return FileActionResult(succeeded: succeeded, errors: errors, changes: changes)
+  }
+
+  public static func extractDragged(_ input: URL, members: [String], to destination: URL) throws -> FileActionResult {
+    let target = try extractionTarget(destination)
+    let extraction = try prepareDrag(input, members: members, in: target)
+    var changes: [FileActionChange] = [], errors: [String] = []
+    for member in members {
+      let output = target.appendingPathComponent((member as NSString).lastPathComponent)
+      do {
+        try extraction.publish(member, to: output)
+        changes.append(FileActionChange(source: nil, destination: output, kind: .create))
+      } catch { errors.append(error.localizedDescription) }
+    }
+    return FileActionResult(succeeded: changes.map(\.destination), errors: errors, changes: changes)
+  }
+
+  public static func prepareDrag(_ input: URL, members: [String], in destination: URL) throws -> DragExtraction {
+    let archive = try preview(input), target = try extractionTarget(destination)
+    let staging = try stage(archive, in: target, selected: members)
+    return DragExtraction(staging: staging, members: Set(members))
+  }
+
+  public final class DragExtraction {
+    private let staging: URL
+    private let members: Set<String>
+
+    fileprivate init(staging: URL, members: Set<String>) {
+      self.staging = staging
+      self.members = members
+    }
+
+    public func publish(_ member: String, to destination: URL) throws {
+      guard members.contains(member) else { throw failure("无效的压缩包项目选择，请重新打开预览。") }
+      let output = try absolute(destination)
+      try validateName(output.lastPathComponent)
+      do {
+        _ = try native(["publish", staging.appendingPathComponent(member).path, output.path])
+      } catch {
+        let reason = exists(output) ? NL("同名项目已存在，已跳过并保留原内容。") : error.localizedDescription
+        throw failure("\(output.path)：\(reason)")
+      }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: staging) }
+  }
+
+  private static func extractionTarget(_ destination: URL) throws -> URL {
+    let target = try absolute(destination).resolvingSymlinksInPath()
+    guard try target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { throw failure("请选择解压目标文件夹。") }
+    return target
+  }
+
+  private static func stage(_ archive: NativeArchivePreview, in target: URL, selected: [String]?) throws -> URL {
+    if let selected {
+      guard !selected.isEmpty, selected.count <= 10_000,
+            selected.allSatisfy({ member in !member.isEmpty && !member.contains("\0") && archive.entries.contains(where: { $0.path == member || $0.path.hasPrefix(member + "/") }) }) else { throw failure("无效的压缩包项目选择，请重新打开预览。") }
+    }
+    let staging = try temporary(in: target, prefix: ".explorer-extract-")
+    do {
+      // Decode completely before publishing so corrupt data never becomes visible at the destination.
+      _ = try native(["extract", archive.url.path, staging.path] + (selected ?? []), timeout: 300)
+      return staging
+    } catch {
+      try? FileManager.default.removeItem(at: staging)
+      throw error
+    }
   }
 
   public static func prepareFile(_ input: URL, member: String) throws -> (directory: URL, file: URL) {

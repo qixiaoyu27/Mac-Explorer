@@ -34,6 +34,8 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
   var selectedEntryPaths: Set<String> { selected }
   var isBusy: Bool { busy }
 
+  static func owns(_ window: NSWindow) -> Bool { presentations[ObjectIdentifier(window)] != nil }
+
   @discardableResult
   func enterDirectory(_ path: String) -> Bool {
     guard !busy, rows.contains(where: { $0.path == path && $0.directory }) else { return false }
@@ -76,6 +78,8 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
     table.dataSource = self; table.delegate = self; table.rowHeight = 32; table.allowsMultipleSelection = true; table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
     table.target = self; table.doubleAction = #selector(openEntry); table.setAccessibilityLabel(NL("压缩包内容"))
     table.onToggle = { [weak self] in self?.toggleHighlightedRows() }
+    table.setDraggingSourceOperationMask(.copy, forLocal: true)
+    table.setDraggingSourceOperationMask(.copy, forLocal: false)
     scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = false; scroll.borderType = .bezelBorder
     layout(); setBusy(true)
     Task { @MainActor [weak self] in
@@ -113,7 +117,8 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
     }
     rows = items.values.sorted { $0.directory != $1.directory ? $0.directory : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     location.stringValue = archive.lastPathComponent + (directory.isEmpty ? "" : " / " + directory)
-    table.reloadData(); updateSelection()
+    table.cancelMarquee()
+    table.deselectAll(nil); table.reloadData(); updateSelection()
   }
 
   func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
@@ -139,7 +144,7 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
   private func updateSelection() {
     let states = rows.map { selectionState($0.path) }
     all.state = !states.isEmpty && states.allSatisfy({ $0 == .on }) ? .on : states.contains(where: { $0 != .off }) ? .mixed : .off
-    extractSelected.isEnabled = !busy && !selected.isEmpty; extractAll.isEnabled = !busy && preview != nil
+    extractSelected.isEnabled = !busy && (!selected.isEmpty || !table.selectedRowIndexes.isEmpty); extractAll.isEnabled = !busy && preview != nil
     all.isEnabled = !busy && !rows.isEmpty; back.isEnabled = !busy && !directory.isEmpty
   }
   private func toggle(_ path: String) {
@@ -180,7 +185,29 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
     }
   }
   @objc private func extractEverything() { extract(nil) }
-  @objc private func extractSelection() { guard !selected.isEmpty else { return }; extract(selected.sorted()) }
+  @objc private func extractSelection() {
+    let paths = selected.isEmpty ? table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].path : nil } : selected.sorted()
+    guard !paths.isEmpty else { return }
+    extract(paths)
+  }
+
+  func tableViewSelectionDidChange(_ notification: Notification) { updateSelection() }
+
+  func tableView(_ tableView: NSTableView, pasteboardWriterForRow index: Int) -> NSPasteboardWriting? {
+    guard !busy, rows.indices.contains(index) else { return nil }
+    let row = rows[index]
+    let type = row.directory ? UTType.folder : UTType(filenameExtension: (row.name as NSString).pathExtension) ?? .data
+    return table.dragPromise(archive: archive, member: row.path, type: type)
+  }
+
+  func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+    table.beginArchiveDrag()
+    session.draggingFormation = .list
+  }
+
+  func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+    table.endArchiveDrag()
+  }
   private func extract(_ selected: [String]?) {
     guard !busy, let window else { return }
     if target.indexOfSelectedItem == 2 {
@@ -201,10 +228,160 @@ final class NativeArchiveWindow: NSWindowController, NSWindowDelegate, NSTableVi
     }
   }
   private func setBusy(_ value: Bool) { busy = value; target.isEnabled = !value; table.isEnabled = !value; updateSelection(); table.reloadData() }
-  func windowWillClose(_ notification: Notification) { if let window { Self.presentations.removeValue(forKey: ObjectIdentifier(window)) } }
+  func windowDidResignKey(_ notification: Notification) { table.cancelMarquee() }
+  func windowWillClose(_ notification: Notification) {
+    table.cancelMarquee()
+    if let window { Self.presentations.removeValue(forKey: ObjectIdentifier(window)) }
+  }
 }
 
 private final class ArchiveTable: NSTableView {
   var onToggle: (() -> Void)?
-  override func keyDown(with event: NSEvent) { if event.keyCode == 49 { onToggle?() } else { super.keyDown(with: event) } }
+  private var marquee: NativeMarqueeSelection?
+  private var marqueeStart = NSPoint.zero
+  private var pressedRow = -1
+  private var originalSelection = IndexSet()
+  private var pendingDrag: ArchiveDrag?
+  fileprivate private(set) var activeDrag: ArchiveDrag?
+
+  override func mouseDown(with event: NSEvent) {
+    pendingDrag = nil
+    cancelMarquee()
+    let point = convert(event.locationInWindow, from: nil)
+    let row = self.row(at: point)
+    guard isEnabled, event.clickCount == 1, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+          isMarqueeStart(point, row: row), let clip = enclosingScrollView?.contentView else {
+      super.mouseDown(with: event)
+      return
+    }
+    window?.makeFirstResponder(self)
+    pressedRow = row
+    originalSelection = selectedRowIndexes
+    marqueeStart = event.locationInWindow
+    marquee = NativeMarqueeSelection.StartMarquee(host: self, start: marqueeStart, drawingIn: clip,
+      visibleArea: { [weak clip] in clip?.bounds ?? .zero },
+      hitTest: { [weak self] rect in
+        guard let self, rect.width > 0, rect.height > 0 else { return [] }
+        let hits = self.rows(in: rect)
+        guard hits.location != NSNotFound, hits.length > 0 else { return [] }
+        return IndexSet(integersIn: hits.location..<(hits.location + hits.length))
+      }, itemsChanged: { [weak self] entered, exited in
+        guard let self else { return }
+        self.selectRowIndexes(self.selectedRowIndexes.subtracting(exited).union(entered), byExtendingSelection: false)
+      })
+  }
+
+  private func isMarqueeStart(_ point: NSPoint, row: Int) -> Bool {
+    guard row >= 0 else { return true }
+    guard !selectedRowIndexes.contains(row) else { return false }
+    let column = self.column(at: point)
+    guard column != 0 else { return false }
+    guard column >= 0, let cell = view(atColumn: column, row: row, makeIfNecessary: false) else { return true }
+    let text = cell as? NSTextField ?? (cell as? NSStackView)?.arrangedSubviews.last as? NSTextField
+    guard let text else { return false }
+    let width = min(text.bounds.width, text.intrinsicContentSize.width)
+    return point.x > text.convert(NSPoint(x: width + 6, y: 0), to: self).x
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let marquee else { super.mouseDragged(with: event); return }
+    let point = event.locationInWindow
+    let moved = abs(point.x - marqueeStart.x) > 4 || abs(point.y - marqueeStart.y) > 4
+    if moved, !marquee.isDragging { deselectAll(nil) }
+    marquee.OnMouseMoved(to: point, crossedThreshold: moved)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let marquee else { super.mouseUp(with: event); return }
+    if !marquee.isDragging {
+      selectRowIndexes(pressedRow >= 0 ? IndexSet(integer: pressedRow) : [], byExtendingSelection: false)
+    }
+    marquee.EndMarquee()
+    self.marquee = nil
+  }
+
+  func cancelMarquee() {
+    guard let marquee else { return }
+    if marquee.isDragging { selectRowIndexes(originalSelection, byExtendingSelection: false) }
+    marquee.EndMarquee()
+    self.marquee = nil
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53, marquee != nil { cancelMarquee() }
+    else if event.keyCode == 49 { onToggle?() }
+    else { super.keyDown(with: event) }
+  }
+
+  func dragPromise(archive: URL, member: String, type: UTType) -> NSFilePromiseProvider {
+    let drag = pendingDrag ?? ArchiveDrag(archive: archive)
+    pendingDrag = drag
+    return drag.promise(member: member, type: type)
+  }
+
+  func beginArchiveDrag() { activeDrag = pendingDrag; pendingDrag = nil }
+  func endArchiveDrag() { activeDrag = nil }
+}
+
+final class ArchiveDrag: NSObject, NSFilePromiseProviderDelegate {
+  private struct PreparedDrop {
+    let extraction: Result<NativeArchives.DragExtraction, Error>
+    var remaining: Set<String>
+  }
+
+  static let dropTypes = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+
+  let archive: URL
+  private(set) var members: [String] = []
+  private let queue = OperationQueue()
+  private var prepared: [URL: PreparedDrop] = [:]
+
+  init(archive: URL) {
+    self.archive = archive
+    super.init()
+    queue.maxConcurrentOperationCount = 1
+    queue.qualityOfService = .userInitiated
+  }
+
+  static func source(of info: NSDraggingInfo) -> ArchiveDrag? {
+    (info.draggingSource as? ArchiveTable)?.activeDrag
+  }
+
+  func promise(member: String, type: UTType) -> NSFilePromiseProvider {
+    members.append(member)
+    let provider = NSFilePromiseProvider(fileType: type.conforms(to: .data) || type.conforms(to: .directory) ? type.identifier : UTType.data.identifier, delegate: self)
+    // Keep the delegate alive until AppKit finishes delivering the promise.
+    provider.userInfo = Promise(drag: self, member: member)
+    return provider
+  }
+
+  func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
+    (Self.member(of: provider) as NSString).lastPathComponent
+  }
+
+  func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { queue }
+
+  func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL, completionHandler: @escaping (Error?) -> Void) {
+    let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+    let member = Self.member(of: provider)
+    var drop = prepared[parent] ?? PreparedDrop(
+      extraction: Result { try NativeArchives.prepareDrag(archive, members: members, in: parent) },
+      remaining: Set(members)
+    )
+    drop.remaining.remove(member)
+    prepared[parent] = drop.remaining.isEmpty ? nil : drop
+    do {
+      try drop.extraction.get().publish(member, to: url)
+      completionHandler(nil)
+    } catch { completionHandler(error) }
+  }
+
+  private static func member(of provider: NSFilePromiseProvider) -> String {
+    (provider.userInfo as? Promise)?.member ?? ""
+  }
+
+  private struct Promise {
+    let drag: ArchiveDrag
+    let member: String
+  }
 }

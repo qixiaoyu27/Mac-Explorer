@@ -94,7 +94,7 @@ final class ExplorerButton: NSButton {
     focusRingType = .none
     target = self
     self.action = #selector(pressed)
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL] + ArchiveDrag.dropTypes)
     updateMetrics()
   }
 
@@ -263,7 +263,7 @@ final class ExplorerTabView: NSView {
     setAccessibilityRole(.radioButton)
     setAccessibilityValue(0)
     updateHeader()
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL] + ArchiveDrag.dropTypes)
   }
 
   required init?(coder: NSCoder) { fatalError("Use init()") }
@@ -546,7 +546,7 @@ final class ExplorerSidebarRow: NSView, NSDraggingSource {
     setAccessibilityRole(.button)
     setAccessibilityLabel(title)
     setAccessibilityValue(0)
-    registerForDraggedTypes([Self.placeType, .fileURL])
+    registerForDraggedTypes([Self.placeType, .fileURL] + ArchiveDrag.dropTypes)
   }
 
   required init?(coder: NSCoder) { fatalError("Use init(title:icon:level:pinned:onOpen:)") }

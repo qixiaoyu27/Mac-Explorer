@@ -44,6 +44,24 @@ enum ArchiveChecks {
     let encodedSelection = try folder("encoded-selection")
     try check(try NativeArchives.extract(encodedArchive, to: encodedSelection, selected: ["données/café.txt", "UTF8/élève.txt", "UTF8/naïve.txt"]).errors.isEmpty, "accented UTF-8 and decoded CP437 members can be selected for extraction")
     try check(!fm.fileExists(atPath: encodedSelection.appendingPathComponent("资料").path), "decoded selection excludes other encodings")
+    let dragTarget = try folder("drag-target")
+    try content.write(to: dragTarget.appendingPathComponent("café.txt"))
+    let dragged = try NativeArchives.extractDragged(encodedArchive, members: ["données/café.txt", "UTF8"], to: dragTarget)
+    try check(dragged.errors.count == 1 && dragged.succeeded.map(\.lastPathComponent) == ["UTF8"] && dragged.changes.count == 1, "drag extraction publishes selected names independently and records undo")
+    try check(try Data(contentsOf: dragTarget.appendingPathComponent("café.txt")) == content, "drag collision preserves prior contents")
+    try check(try Data(contentsOf: dragTarget.appendingPathComponent("UTF8/élève.txt")) == Data("accented UTF-8".utf8), "dragged directories retain their children")
+    try check(try Set(fm.contentsOfDirectory(atPath: dragTarget.path)) == ["café.txt", "UTF8"], "drag extraction leaves neither unselected items nor staging")
+    let promiseTarget = try folder("promise-target")
+    let renamed = promiseTarget.appendingPathComponent("renamed.txt")
+    do {
+      let promise = try NativeArchives.prepareDrag(encodedArchive, members: ["données/café.txt", "UTF8/naïve.txt"], in: promiseTarget)
+      try rejects("unselected promised item") { try promise.publish("UTF8/élève.txt", to: renamed) }
+      try promise.publish("UTF8/naïve.txt", to: renamed)
+      try rejects("promised file collision") { try promise.publish("données/café.txt", to: renamed) }
+      try promise.publish("données/café.txt", to: promiseTarget.appendingPathComponent("café.txt"))
+    }
+    try check(try Set(fm.contentsOfDirectory(atPath: promiseTarget.path)) == ["renamed.txt", "café.txt"], "file promises publish at the supplied paths without archive ancestors or staging")
+    try check(try Data(contentsOf: renamed) == Data("unflagged accented UTF-8".utf8), "file promise collision preserves the published file")
     for (member, contents) in [("données/café.txt", "CP437"), ("UTF8/élève.txt", "accented UTF-8"), ("UTF8/naïve.txt", "unflagged accented UTF-8")] {
       try check(try Data(contentsOf: encodedSelection.appendingPathComponent(member)) == Data(contents.utf8), "selected accented member has the expected bytes")
       let prepared = try NativeArchives.prepareFile(encodedArchive, member: member)

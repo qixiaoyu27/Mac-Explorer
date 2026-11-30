@@ -512,6 +512,18 @@ final class FileIconView: NSImageView {
   private var vcsMark: String?
   private var entry: FileEntry?
   private var pixels = 64
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    // AppKit registers file promises on image views even when they are read-only.
+    unregisterDraggedTypes()
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    unregisterDraggedTypes()
+  }
+
   func show(_ entry: FileEntry, pixels: Int = 64) {
     self.entry = entry; self.pixels = pixels
     cancel?(); contentTintColor = nil; vcsMark = entry.vcsMark; needsDisplay = true
