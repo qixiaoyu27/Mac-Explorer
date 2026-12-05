@@ -33,7 +33,7 @@
     <td align="center" width="112"><a href="https://llm.ching-jade.com/home"><img src="docs/images/qingyu-api-logo.png" width="72" alt="青玉 API"></a></td>
     <td>
       <strong>青玉 API</strong><br>
-      这是我们自己的 AI API 中转站，主打一个便宜量大，欢迎和同行比价。不管是写代码、跑脚本，还是处理日常工作，想用就用不用心疼。<br>
+      这是我自己的 AI API 中转站，不是接的赞助。市面主流大模型全覆盖，精品线路服务器。主打一个稳定便宜量大，欢迎和同行比价。不管是写代码、跑脚本，还是处理日常工作，想用就用不用心疼。<br>
       <a href="https://llm.ching-jade.com/home"><strong>不管用不用，先点进来看看价格吧～</strong></a>
     </td>
   </tr>
