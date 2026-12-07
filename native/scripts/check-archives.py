@@ -27,12 +27,23 @@ with tempfile.TemporaryDirectory(prefix="explorer-native-archives-") as temporar
         archive.writestr("UTF8/élève.txt", "accented UTF-8")
         archive.writestr(EncodedName("UTF8/naïve.txt", "utf-8"), "unflagged accented UTF-8")
         archive.writestr(EncodedName("données/café.txt", "cp437"), "CP437")
+        archive.writestr(EncodedName("données/áí.txt", "cp437"), "ambiguous CP437")
+        archive.writestr(EncodedName("高德打车/", "gbk"), "")
+        archive.writestr(EncodedName("高德打车/电子发票-39.85元.ofd", "gbk"), "GBK invoice")
+        archive.writestr(EncodedName("高德打车/补充资料☃.txt", "gb18030"), "GB18030 document")
     for filename, member in {"legacy-traversal.zip": "../café.txt", "legacy-absolute.zip": "/tmp/café.txt", "legacy-backslash.zip": r"..\café.txt", "legacy-colon.zip": "disk:café.txt"}.items():
         with zipfile.ZipFile(fixtures / filename, "w") as archive:
             archive.writestr(EncodedName(member, "cp437"), "unsafe")
     with zipfile.ZipFile(fixtures / "legacy-duplicate.zip", "w") as archive:
         archive.writestr(EncodedName("café.txt", "cp437"), "first")
         archive.writestr("cafe\u0301.txt", "second")
+    with zipfile.ZipFile(fixtures / "gbk-duplicate.zip", "w") as archive:
+        archive.writestr(EncodedName("电子发票.txt", "gbk"), "first")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            archive.writestr("电子发票.txt", "second")
+    with zipfile.ZipFile(fixtures / "gbk-traversal.zip", "w") as archive:
+        archive.writestr(EncodedName("../电子发票.txt", "gbk"), "unsafe")
     with zipfile.ZipFile(fixtures / "unicode-duplicate.zip", "w") as archive:
         archive.writestr("café.txt", "first")
         archive.writestr("cafe\u0301.txt", "second")

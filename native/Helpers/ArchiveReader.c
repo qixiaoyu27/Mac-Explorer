@@ -10,6 +10,7 @@
 #include <string.h>
 #include <locale.h>
 #include <iconv.h>
+#include <wchar.h>
 
 /* Public libarchive ABI (documented in the macOS SDK man pages).
    Apple ships libarchive.2 but does not ship its headers with the SDK. */
@@ -53,24 +54,62 @@ static char *safePath(const char *raw) {
   }
   free(copy); return out;
 }
-static char *entryPath(struct archive *a, struct archive_entry *entry) {
-  const char *raw = archive_entry_pathname_utf8(entry), *charset = "UTF-8";
-  /* ZIP's legacy charset is CP437; retain libarchive's valid UTF-8 names first. */
-  if (!raw) {
-    raw = archive_entry_pathname(entry); charset = "CP437";
-    if ((archive_format(a) & 0xff0000) != 0x50000 || !raw) return safePath(NULL);
-  }
-  size_t inputLeft = strlen(raw);
-  if (inputLeft > (SIZE_MAX - 1) / 4) fail("压缩包文件名过长。");
-  size_t outputLeft = inputLeft * 4;
-  char *converted = calloc(outputLeft + 1, 1), *output = converted, *input = (char *)raw;
-  if (!converted) fail("内存不足。");
+static char *convertName(const char *raw, size_t length, const char *charset, char *output) {
+  size_t outputLeft = length * 4;
+  char *input = (char *)raw;
   /* Process arguments use decomposed macOS paths, including selected members. */
   iconv_t conversion = iconv_open("UTF-8-MAC", charset);
   if (conversion == (iconv_t)-1) systemFail();
-  size_t result = iconv(conversion, &input, &inputLeft, &output, &outputLeft);
+  size_t result = iconv(conversion, &input, &length, &output, &outputLeft);
   iconv_close(conversion);
-  if (result == (size_t)-1 || inputLeft) fail("压缩包包含不安全或不支持的路径。");
+  if (result == (size_t)-1 || length) return NULL;
+  *output = '\0';
+  return output;
+}
+static int containsHan(const char *name, const char *end) {
+  mbstate_t state = {0};
+  while (name < end) {
+    wchar_t character;
+    size_t length = mbrtowc(&character, name, (size_t)(end - name), &state);
+    if (length == 0 || length == (size_t)-1 || length == (size_t)-2) return 0;
+    if ((character >= 0x3400 && character <= 0x9fff) ||
+        (character >= 0x20000 && character <= 0x323af)) return 1;
+    name += length;
+  }
+  return 0;
+}
+static char *convertLegacyZipPath(const char *raw, char *output) {
+  /* Decode components separately so a directory's name is stable across entries. */
+  for (;;) {
+    size_t length = strcspn(raw, "/");
+    char *end = NULL;
+    for (size_t i = 0; i < length; i++) {
+      unsigned char byte = (unsigned char)raw[i];
+      if (byte >= 0xb0 && byte <= 0xdf) {
+        /* These bytes are box drawing or block symbols in CP437. */
+        end = convertName(raw, length, "GB18030", output);
+        if (end && !containsHan(output, end)) end = NULL;
+        break;
+      }
+    }
+    if (!end) end = convertName(raw, length, "CP437", output);
+    if (!end || raw[length] == '\0') return end;
+    *end = '/';
+    raw += length + 1;
+    output = end + 1;
+  }
+}
+static char *entryPath(struct archive *a, struct archive_entry *entry) {
+  const char *raw = archive_entry_pathname_utf8(entry);
+  int legacyZip = !raw && (archive_format(a) & 0xff0000) == 0x50000;
+  if (legacyZip) raw = archive_entry_pathname(entry);
+  if (!raw) return safePath(NULL);
+  size_t length = strlen(raw);
+  if (length > (SIZE_MAX - 1) / 4) fail("压缩包文件名过长。");
+  char *converted = malloc(length * 4 + 1);
+  if (!converted) fail("内存不足。");
+  char *end = legacyZip ? convertLegacyZipPath(raw, converted) : convertName(raw, length, "UTF-8", converted);
+  if (!end) fail("压缩包包含不安全或不支持的路径。");
   char *name = safePath(converted);
   free(converted); return name;
 }

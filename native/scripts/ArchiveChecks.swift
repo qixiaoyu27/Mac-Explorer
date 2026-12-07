@@ -34,16 +34,27 @@ enum ArchiveChecks {
     try check(preview.entries.contains(where: { $0.path == member && !$0.directory }), "unicode member listing")
     let destination = try folder("extracted")
     let encodedArchive = root.appendingPathComponent("encodings.zip"), encodedTarget = try folder("encodings")
-    let encodedEntries = try NativeArchives.preview(encodedArchive).entries.map(\.path)
-    try check(Set(encodedEntries) == ["资料/标记.txt", "资料/未标记.txt", "UTF8/élève.txt", "UTF8/naïve.txt", "données/café.txt"], "UTF-8 flagged, unflagged and CP437 members retain their names in the same ZIP")
+    let invoice = "高德打车/电子发票-39.85元.ofd"
+    let attachment = "高德打车/补充资料☃.txt"
+    let encodedFiles = [
+      "资料/标记.txt": "flagged UTF-8", "资料/未标记.txt": "unflagged UTF-8",
+      "UTF8/élève.txt": "accented UTF-8", "UTF8/naïve.txt": "unflagged accented UTF-8",
+      "données/café.txt": "CP437", "données/áí.txt": "ambiguous CP437",
+      invoice: "GBK invoice", attachment: "GB18030 document",
+    ]
+    let encodedEntries = try NativeArchives.preview(encodedArchive).entries
+    try check(Set(encodedEntries.filter { !$0.directory }.map(\.path)) == Set(encodedFiles.keys), "UTF-8, CP437, GBK and GB18030 members keep their names in a mixed ZIP")
+    try check(encodedEntries.contains(where: { $0.path == "高德打车" && $0.directory }), "legacy Chinese directory has the same decoded name as its children's parent")
     let encodedResult = try NativeArchives.extract(encodedArchive, to: encodedTarget)
     try check(encodedResult.errors.isEmpty, "mixed ZIP filename encodings extract")
-    for (name, contents) in [("资料/标记.txt", "flagged UTF-8"), ("资料/未标记.txt", "unflagged UTF-8"), ("UTF8/élève.txt", "accented UTF-8"), ("UTF8/naïve.txt", "unflagged accented UTF-8"), ("données/café.txt", "CP437")] {
+    for (name, contents) in encodedFiles {
       try check(try Data(contentsOf: encodedTarget.appendingPathComponent(name)) == Data(contents.utf8), "decoded filename retains its exact data")
     }
     let encodedSelection = try folder("encoded-selection")
-    try check(try NativeArchives.extract(encodedArchive, to: encodedSelection, selected: ["données/café.txt", "UTF8/élève.txt", "UTF8/naïve.txt"]).errors.isEmpty, "accented UTF-8 and decoded CP437 members can be selected for extraction")
+    let selectedNames = ["données/café.txt", "UTF8/élève.txt", "UTF8/naïve.txt", invoice]
+    try check(try NativeArchives.extract(encodedArchive, to: encodedSelection, selected: selectedNames).errors.isEmpty, "decoded members can be selected for extraction")
     try check(!fm.fileExists(atPath: encodedSelection.appendingPathComponent("资料").path), "decoded selection excludes other encodings")
+    try check(!fm.fileExists(atPath: encodedSelection.appendingPathComponent(attachment).path), "decoded selection excludes siblings")
     let dragTarget = try folder("drag-target")
     try content.write(to: dragTarget.appendingPathComponent("café.txt"))
     let dragged = try NativeArchives.extractDragged(encodedArchive, members: ["données/café.txt", "UTF8"], to: dragTarget)
@@ -62,11 +73,12 @@ enum ArchiveChecks {
     }
     try check(try Set(fm.contentsOfDirectory(atPath: promiseTarget.path)) == ["renamed.txt", "café.txt"], "file promises publish at the supplied paths without archive ancestors or staging")
     try check(try Data(contentsOf: renamed) == Data("unflagged accented UTF-8".utf8), "file promise collision preserves the published file")
-    for (member, contents) in [("données/café.txt", "CP437"), ("UTF8/élève.txt", "accented UTF-8"), ("UTF8/naïve.txt", "unflagged accented UTF-8")] {
-      try check(try Data(contentsOf: encodedSelection.appendingPathComponent(member)) == Data(contents.utf8), "selected accented member has the expected bytes")
+    for member in selectedNames {
+      let contents = Data(encodedFiles[member]!.utf8)
+      try check(try Data(contentsOf: encodedSelection.appendingPathComponent(member)) == contents, "selected decoded member has the expected bytes")
       let prepared = try NativeArchives.prepareFile(encodedArchive, member: member)
       defer { try? fm.removeItem(at: prepared.directory) }
-      try check(try Data(contentsOf: prepared.file) == Data(contents.utf8), "accented member can be opened temporarily")
+      try check(try Data(contentsOf: prepared.file) == contents, "decoded member can be opened temporarily")
     }
     let extraction = try NativeArchives.extract(archive, to: destination)
     try check(extraction.errors.isEmpty && extraction.succeeded.count == 1 && extraction.changes.count == 1, "extraction creates undo records")
@@ -104,7 +116,7 @@ enum ArchiveChecks {
     try rejects("invalid selection") { _ = try NativeArchives.extract(archive, to: destination, selected: ["../escape"]) }
     try rejects("non-member opening") { _ = try NativeArchives.prepareFile(archive, member: "../escape") }
     try rejects("directory opening") { _ = try NativeArchives.prepareFile(archive, member: "资料 目录") }
-    for name in ["traversal.zip", "absolute.zip", "backslash.zip", "colon.zip", "symlink.zip", "corrupt.zip", "too-many.zip", "too-large.tar", "legacy-traversal.zip", "legacy-absolute.zip", "legacy-backslash.zip", "legacy-colon.zip", "invalid-utf8.zip", "encrypted.zip"] {
+    for name in ["traversal.zip", "absolute.zip", "backslash.zip", "colon.zip", "symlink.zip", "corrupt.zip", "too-many.zip", "too-large.tar", "legacy-traversal.zip", "legacy-absolute.zip", "legacy-backslash.zip", "legacy-colon.zip", "gbk-traversal.zip", "invalid-utf8.zip", "encrypted.zip"] {
       let bad = root.appendingPathComponent(name)
       try rejects(name) { _ = try NativeArchives.extract(bad, to: destination) }
     }
@@ -114,6 +126,8 @@ enum ArchiveChecks {
       try rejects("duplicate after filename decoding") { _ = try NativeArchives.extract(root.appendingPathComponent(name), to: destination) }
     }
     try check(!fm.fileExists(atPath: destination.appendingPathComponent("café.txt").path), "decoded filename collision publishes no partial output")
+    try rejects("GBK and UTF-8 filenames collide after decoding") { _ = try NativeArchives.extract(root.appendingPathComponent("gbk-duplicate.zip"), to: destination) }
+    try check(!fm.fileExists(atPath: destination.appendingPathComponent("电子发票.txt").path), "GBK filename collision publishes no partial output")
     try check(!fm.fileExists(atPath: root.appendingPathComponent("escape").path), "path traversal rejected")
     let dangling = destination.appendingPathComponent("资料 目录", isDirectory: true)
     try fm.removeItem(at: dangling)
@@ -133,6 +147,6 @@ enum ArchiveChecks {
     try check(try Data(contentsOf: document) == content, "all operations preserve source")
     try check(NativeArchives.folderName(URL(fileURLWithPath: "/test/test.tar.gz")) == "test", "compound extension")
     try check(NativeArchives.isArchive(URL(fileURLWithPath: "/test/test.ZIP")), "case insensitive extension")
-    print("Archive checks passed: compression, browsing, UTF-8/CP437 names, selection, quarantine, collisions, unsafe paths, links, corruption, encryption rejection, limits, source preservation.")
+    print("Archive checks passed: compression, browsing, UTF-8/CP437/GBK/GB18030 names, selection, quarantine, collisions, unsafe paths, links, corruption, encryption rejection, limits, source preservation.")
   }
 }
