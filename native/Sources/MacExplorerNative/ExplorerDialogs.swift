@@ -1278,11 +1278,7 @@ final class EDSettingsBody: EDView {
   }
   private func terminalSettings(defaults: UserDefaults) -> EDGroup {
     let group = EDGroup(NL("终端"))
-    let selected = defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
-    let customPath = defaults.string(forKey: NativeTerminal.customPathKey)
-    let row = EDChoiceRow(title: NL("终端应用"), options: NativeTerminal.options(selected: selected, customPath: customPath), value: selected) {
-      defaults.set($0, forKey: NativeTerminal.preferenceKey)
-    }
+    let row = EDTerminalRow(defaults: defaults)
     row.additionalItem = ExplorerMenuItem(title: NL("选择其他应用…"), divider: true, action: { [weak row] in
       guard let window = row?.window else { return }
       let panel = NSOpenPanel()
@@ -1290,7 +1286,7 @@ final class EDSettingsBody: EDView {
       panel.canChooseFiles = true
       panel.allowsMultipleSelection = false
       panel.allowedContentTypes = [.applicationBundle]
-      panel.directoryURL = defaults.string(forKey: NativeTerminal.customPathKey).map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+      panel.directoryURL = NativeTerminal.savedApplication(in: defaults).map { URL(fileURLWithPath: $0.path, isDirectory: true).deletingLastPathComponent() }
         ?? URL(fileURLWithPath: "/Applications", isDirectory: true)
       panel.title = NL("选择终端应用")
       panel.beginSheetModal(for: window) { [weak row] result in
@@ -1301,9 +1297,6 @@ final class EDSettingsBody: EDView {
           alert.beginSheetModal(for: window)
           return
         }
-        let selected = defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
-        let customPath = defaults.string(forKey: NativeTerminal.customPathKey)
-        row.update(options: NativeTerminal.options(selected: selected, customPath: customPath), value: selected)
       }
     })
     group.content.addSubview(row)
@@ -1515,7 +1508,26 @@ private final class EDChoice: NSButton {
     if window?.firstResponder === self && ExplorerFocus.keyboardVisible { edBorder(bounds, color: ExplorerPalette.accent, width: 2) }
   }
 }
-private final class EDChoiceRow: EDView {
+private final class EDTerminalRow: EDChoiceRow {
+  private let defaults: UserDefaults
+
+  init(defaults: UserDefaults) {
+    self.defaults = defaults
+    super.init(title: NL("终端应用"), options: [], value: "") { value in
+      NativeTerminal.select(value, in: defaults)
+    }
+    refresh()
+    NotificationCenter.default.addObserver(self, selector: #selector(refresh(_:)), name: NativeTerminal.selectionChanged, object: defaults)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  @objc private func refresh(_ notification: Notification? = nil) {
+    let selected = defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
+    update(options: NativeTerminal.options(selected: selected, custom: NativeTerminal.savedApplication(in: defaults)), value: selected)
+  }
+}
+
+private class EDChoiceRow: EDView {
   private let label: NSTextField
   private let choice: EDChoice
   var additionalItem: ExplorerMenuItem? {

@@ -2122,7 +2122,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private func openTerminal(at url: URL? = nil) {
     let selected = selectedEntries(); let target = url ?? (selected.count == 1 && selected[0].isDirectory ? selected[0].url : directory)
     do {
-      let request = try NativeTerminal.request(directory: target, selected: defaults.string(forKey: NativeTerminal.preferenceKey) ?? "", customPath: defaults.string(forKey: NativeTerminal.customPathKey))
+      let request = try NativeTerminal.request(directory: target, selected: defaults.string(forKey: NativeTerminal.preferenceKey) ?? "", custom: NativeTerminal.savedApplication(in: defaults))
       NSWorkspace.shared.open([request.directory], withApplicationAt: request.application, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
         if let error { DispatchQueue.main.async { self?.lastError = error.localizedDescription; self?.render() } }
       }

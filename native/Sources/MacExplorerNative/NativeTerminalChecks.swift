@@ -26,17 +26,17 @@ enum NativeTerminalChecks {
     try check(NativeTerminal.selectCustomApplication(app, in: defaults), "A valid app outside the terminal presets can be selected")
     let reloaded = UserDefaults(suiteName: suite)!
     let selected = reloaded.string(forKey: NativeTerminal.preferenceKey) ?? ""
-    let customPath = reloaded.string(forKey: NativeTerminal.customPathKey)
-    try check(!selected.isEmpty && customPath == app.path, "The custom selection and exact application path persist")
-    try check(!NativeTerminal.selectCustomApplication(executable, in: defaults) && defaults.string(forKey: NativeTerminal.customPathKey) == customPath,
+    let custom = NativeTerminal.savedApplication(in: reloaded)
+    try check(!selected.isEmpty && custom?.path == app.path && custom?.identifier == info["CFBundleIdentifier"], "The custom selection and exact application path persist")
+    try check(!NativeTerminal.selectCustomApplication(executable, in: defaults) && NativeTerminal.savedApplication(in: defaults) == custom,
               "Selecting a plain executable leaves the saved application in place")
 
     let folder = root.appendingPathComponent("中文 space ' \" $(literal); &", isDirectory: true)
     try fm.createDirectory(at: folder, withIntermediateDirectories: false)
-    let request = try NativeTerminal.request(directory: folder, selected: selected, customPath: customPath, lookup: { _ in nil })
+    let request = try NativeTerminal.request(directory: folder, selected: selected, custom: custom, lookup: { _ in nil })
     try check(request.directory == folder && request.application == app, "Custom launch uses the exact app and directory URLs without a preset lookup")
     let label = NL("自定义（{0}）", "自选 Terminal #1")
-    try check(NativeTerminal.options(selected: "", customPath: customPath, lookup: { _ in nil }).contains { $0 == (label, selected) },
+    try check(NativeTerminal.options(selected: "", custom: custom, lookup: { _ in nil }).contains { $0 == (label, selected) },
               "The saved custom app remains available when automatic selection is active")
 
     let browser = BrowserController(initial: folder, defaults: reloaded)
@@ -59,14 +59,30 @@ enum NativeTerminalChecks {
     }
 
     try fm.moveItem(at: app, to: root.appendingPathComponent("Moved.app", isDirectory: true))
-    try check(NativeTerminal.options(selected: selected, customPath: customPath, lookup: { _ in nil }).contains { $0 == (NL("{0}（未安装）", label), selected) },
+    try check(NativeTerminal.options(selected: selected, custom: custom, lookup: { _ in nil }).contains { $0 == (NL("{0}（未安装）", label), selected) },
               "A moved custom app remains identifiable in settings")
     do {
-      _ = try NativeTerminal.request(directory: folder, selected: selected, customPath: customPath, lookup: { _ in nil })
+      _ = try NativeTerminal.request(directory: folder, selected: selected, custom: custom, lookup: { _ in nil })
       throw NativeSmoke.Failure(description: "A removed custom app unexpectedly resolved")
     } catch let error as NSError where error.domain == "NativeTerminal" && error.code == 2 {
       checks.append("A moved custom app reports that the user should reselect it")
     }
+    let moved = root.appendingPathComponent("Moved.app", isDirectory: true)
+    try fm.copyItem(at: moved, to: app)
+    var replacement = info
+    replacement["CFBundleIdentifier"] = "local.macexplorer.replacement"
+    try PropertyListSerialization.data(fromPropertyList: replacement, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
+    do {
+      _ = try NativeTerminal.request(directory: folder, selected: selected, custom: custom)
+      throw NativeSmoke.Failure(description: "A different application at the saved path unexpectedly resolved")
+    } catch let error as NSError where error.domain == "NativeTerminal" && error.code == 2 {
+      checks.append("A replacement application with another bundle identifier requires reselection")
+    }
+    let button = descendants(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == NL("终端应用") }
+    NativeTerminal.select("", in: reloaded)
+    try check(button?.title == NL("自动选择"), "Open settings reflect automatic selection from another window")
+    try check(NativeTerminal.selectCustomApplication(moved, in: reloaded) && button?.title == NL("自定义（{0}）", "Moved"),
+              "Open settings reflect a new custom app selected in another window")
     return checks
   }
 
