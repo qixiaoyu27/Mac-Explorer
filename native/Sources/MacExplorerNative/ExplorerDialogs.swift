@@ -1201,11 +1201,7 @@ final class EDSettingsBody: EDView {
       reconnect.onPress = { [weak reconnect, weak browser] in guard let reconnect else { return }; reconnect.checked.toggle(); browser?.defaults.set(reconnect.checked, forKey: "autoReconnectSMB") }
       remote.content.addSubview(reconnect); remote.arrange = { reconnect.frame = NSRect(x: 0, y: 0, width: $0.width, height: ExplorerTypography.rowHeight) }
       content.flow.add(remote) { _ in 54 }
-      let terminal = EDGroup(NL("终端"))
-      let selected = browser.defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
-      let application = EDChoiceRow(title: NL("终端应用"), options: NativeTerminal.options(selected: selected), value: selected) { [weak browser] in browser?.defaults.set($0, forKey: NativeTerminal.preferenceKey) }
-      terminal.content.addSubview(application); terminal.arrange = { application.frame = $0 }
-      content.flow.add(terminal) { _ in 58 }
+      content.flow.add(terminalSettings(defaults: browser.defaults)) { _ in max(26, ExplorerTypography.lineHeight + 8) + 32 }
       let search = EDGroup(NL("文件搜索"))
       let mode = EDChoiceRow(title: NL("搜索模式"), options: [(NL("普通文本"), "text"), (NL("通配符"), "wildcard"), (NL("正则表达式"), "regex")], value: FileSearchMode(rawValue: browser.defaults.string(forKey: "searchMode") ?? "")?.rawValue ?? "text") { [weak browser] in browser?.defaults.set($0, forKey: "searchMode") }
       search.content.addSubview(mode); search.arrange = { mode.frame = $0 }
@@ -1280,6 +1276,41 @@ final class EDSettingsBody: EDView {
       content.flow.add(group) { _ in 192 }
     }
   }
+  private func terminalSettings(defaults: UserDefaults) -> EDGroup {
+    let group = EDGroup(NL("终端"))
+    let selected = defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
+    let customPath = defaults.string(forKey: NativeTerminal.customPathKey)
+    let row = EDChoiceRow(title: NL("终端应用"), options: NativeTerminal.options(selected: selected, customPath: customPath), value: selected) {
+      defaults.set($0, forKey: NativeTerminal.preferenceKey)
+    }
+    row.additionalItem = ExplorerMenuItem(title: NL("选择其他应用…"), divider: true, action: { [weak row] in
+      guard let window = row?.window else { return }
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = false
+      panel.canChooseFiles = true
+      panel.allowsMultipleSelection = false
+      panel.allowedContentTypes = [.applicationBundle]
+      panel.directoryURL = defaults.string(forKey: NativeTerminal.customPathKey).map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+        ?? URL(fileURLWithPath: "/Applications", isDirectory: true)
+      panel.title = NL("选择终端应用")
+      panel.beginSheetModal(for: window) { [weak row] result in
+        guard result == .OK, let url = panel.url, let row, let window = row.window else { return }
+        guard NativeTerminal.selectCustomApplication(url, in: defaults) else {
+          let alert = NSAlert()
+          alert.messageText = NL("请选择有效的终端应用。")
+          alert.beginSheetModal(for: window)
+          return
+        }
+        let selected = defaults.string(forKey: NativeTerminal.preferenceKey) ?? ""
+        let customPath = defaults.string(forKey: NativeTerminal.customPathKey)
+        row.update(options: NativeTerminal.options(selected: selected, customPath: customPath), value: selected)
+      }
+    })
+    group.content.addSubview(row)
+    group.arrange = { row.frame = $0 }
+    return group
+  }
+
   private func toolbarContent() {
     content.flow.gap = 0
     let available = allTools
@@ -1454,7 +1485,8 @@ final class EDSettingsBody: EDView {
 }
 
 private final class EDChoice: NSButton {
-  private let options: [(String, String)]
+  var additionalItem: ExplorerMenuItem?
+  private var options: [(String, String)]
   private var value: String
   private let change: (String) -> Void
   init(options: [(String, String)], value: String, change: @escaping (String) -> Void) {
@@ -1464,8 +1496,16 @@ private final class EDChoice: NSButton {
   }
   required init?(coder: NSCoder) { fatalError() }
   override var isFlipped: Bool { true }
+  func update(options: [(String, String)], value: String) {
+    self.options = options
+    self.value = value
+    title = options.first(where: { $0.1 == value })?.0 ?? value
+    needsDisplay = true
+  }
   @objc private func showOptions() {
-    ExplorerMenu.present(options.map { title, value in ExplorerMenuItem(title: title, checked: value == self.value, radio: true, action: { [weak self] in guard let self else { return }; self.value = value; self.title = title; self.change(value); self.needsDisplay = true }) }, below: self)
+    var items = options.map { title, value in ExplorerMenuItem(title: title, checked: value == self.value, radio: true, action: { [weak self] in guard let self else { return }; self.value = value; self.title = title; self.change(value); self.needsDisplay = true }) }
+    if let additionalItem { items.append(additionalItem) }
+    ExplorerMenu.present(items, below: self)
   }
   override func keyDown(with event: NSEvent) { if [125, 126, 36, 49].contains(event.keyCode) { showOptions() } else { super.keyDown(with: event) } }
   override func draw(_ dirtyRect: NSRect) {
@@ -1478,11 +1518,16 @@ private final class EDChoice: NSButton {
 private final class EDChoiceRow: EDView {
   private let label: NSTextField
   private let choice: EDChoice
+  var additionalItem: ExplorerMenuItem? {
+    get { choice.additionalItem }
+    set { choice.additionalItem = newValue }
+  }
   init(title: String, options: [(String, String)], value: String, change: @escaping (String) -> Void) {
     label = edLabel(title, size: 13); choice = EDChoice(options: options, value: value, change: change)
     super.init(frame: .zero); addSubview(label); addSubview(choice); choice.setAccessibilityLabel(title)
   }
   required init?(coder: NSCoder) { fatalError() }
+  func update(options: [(String, String)], value: String) { choice.update(options: options, value: value) }
   override func layout() { super.layout(); let width = min(180, bounds.width * 0.36); label.frame = NSRect(x: 0, y: max(0, (32 - ExplorerTypography.lineHeight) / 2), width: width, height: ExplorerTypography.lineHeight); choice.frame = NSRect(x: width + 20, y: 0, width: min(250, max(0, bounds.width - width - 20)), height: 32) }
 }
 
