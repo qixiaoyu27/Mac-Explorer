@@ -3,7 +3,7 @@ import ExplorerCore
 
 @MainActor
 enum NativeNavigationStateChecks {
-  static func run(showsWindows: Bool = true) async throws -> [String] {
+  static func run(showsWindows: Bool = true, output: URL? = nil) async throws -> [String] {
     let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("native-navigation-state-" + UUID().uuidString)
     for i in 0..<320 { try fm.createDirectory(at: root.appendingPathComponent(String(format: "Folder %03d", i)), withIntermediateDirectories: true) }
     let child = root.appendingPathComponent("Folder 220")
@@ -168,6 +168,73 @@ enum NativeNavigationStateChecks {
               "Back restores the folder selection and expands the current label once")
 
     try check(try Data(contentsOf: child.appendingPathComponent("Item 080.txt")) == Data("fixture".utf8), "Navigation checks preserve fixture contents")
+    checks += try await checkSidebarResize(browser: browser, window: window, root: root, output: output)
+    return checks
+  }
+
+  private static func checkSidebarResize(browser: BrowserController, window: NSWindow, root: URL, output: URL?) async throws -> [String] {
+    var checks: [String] = []
+    func check(_ ok: Bool, _ text: String) throws {
+      guard ok else { throw NativeSmoke.Failure(description: text) }
+      checks.append(text); print("PASS sidebar resize: " + text)
+    }
+    window.setContentSize(NSSize(width: 1100, height: 600))
+    browser.layoutChrome()
+    func capture(_ name: String) throws {
+      guard let output else { return }
+      let view = browser.view
+      view.layoutSubtreeIfNeeded()
+      guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      try bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent(name))
+    }
+    try capture("sidebar-before-resize-fixture.png")
+    let originalWidth = browser.sidebar.frame.width
+    let peer = BrowserController(initial: root, defaults: browser.defaults)
+    _ = peer.view
+    defer { peer.stopObserving() }
+    let edge = NSPoint(x: browser.sidebar.frame.maxX + 2, y: browser.sidebar.frame.midY)
+    let point = browser.view.convert(edge, to: nil)
+    guard let parent = browser.view.superview,
+          let divider = browser.view.hitTest(parent.convert(point, from: nil)) as? ExplorerSidebarDivider else {
+      throw NativeSmoke.Failure(description: "The navigation divider must receive drags at the edge of the file pane")
+    }
+    func event(_ type: NSEvent.EventType, delta: CGFloat) -> NSEvent {
+      NSEvent.mouseEvent(with: type, location: NSPoint(x: point.x + delta, y: point.y), modifierFlags: [],
+                         timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                         pressure: type == .leftMouseUp ? 0 : 1)!
+    }
+    let beforeSelection = browser.selectedPaths, beforeDirectory = browser.directory
+    divider.mouseDown(with: event(.leftMouseDown, delta: 0))
+    divider.mouseDragged(with: event(.leftMouseDragged, delta: 120))
+    let resizedWidth = originalWidth + 120
+    try check(browser.sidebar.frame.width == resizedWidth && browser.content.frame.minX == resizedWidth &&
+              browser.sidebarDocument.frame.width == browser.sidebarScroll.contentSize.width, "The sidebar, its rows and the file pane resize during the drag")
+    try capture("sidebar-during-resize-fixture.png")
+    try check(peer.sidebar.frame.width != resizedWidth, "Other windows keep their width until the drag ends")
+    divider.mouseUp(with: event(.leftMouseUp, delta: 120))
+    try await NativeSmoke.until {
+      peer.view.layoutSubtreeIfNeeded()
+      return peer.sidebar.frame.width == resizedWidth
+    }
+    try check(peer.sidebar.frame.width == resizedWidth, "The completed drag updates other windows")
+    try check(browser.selectedPaths == beforeSelection && browser.directory == beforeDirectory, "Dragging preserves file selection and navigation")
+
+    browser.navigationPane = false; browser.layoutChrome()
+    try check(divider.isHidden && browser.content.frame.minX == 0, "Hiding the sidebar also hides its drag handle")
+    browser.navigationPane = true; browser.layoutChrome()
+    try check(!divider.isHidden && browser.sidebar.frame.width == resizedWidth, "Showing the sidebar restores the chosen width")
+
+    browser.viewMenu().first(where: { $0.title == NL("详细信息窗格") })?.action?()
+    window.setContentSize(NSSize(width: 800, height: 600)); browser.layoutChrome()
+    try check(browser.sidebar.frame.width < resizedWidth && browser.content.frame.width >= 340 &&
+              browser.content.frame.maxX == browser.pane.frame.minX, "A narrow window with the details pane keeps room for files")
+    window.setContentSize(NSSize(width: 1100, height: 600)); browser.layoutChrome()
+    try check(browser.sidebar.frame.width == resizedWidth, "Widening the window recovers the chosen sidebar width")
+    let reopened = BrowserController(initial: root, defaults: browser.defaults)
+    _ = reopened.view
+    defer { reopened.stopObserving() }
+    try check(reopened.sidebar.frame.width == resizedWidth, "A newly created window loads the saved width")
     return checks
   }
 }

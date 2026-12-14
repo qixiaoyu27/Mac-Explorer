@@ -56,6 +56,8 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     set { selectionManager.replaceSelection(paths: newValue) }
   }
   var showHidden = false, ascending = true, foldersFirst = true, compact = false, extensions = true, navigationPane = true
+  private static let navigationWidthKey = "navigationPaneWidth"
+  private var draggedNavigationWidth: CGFloat?
   var checkboxes = false {
     didSet { if oldValue != checkboxes { updateNameHeader() } }
   }
@@ -160,6 +162,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   let loadingView = ExplorerLoadingView()
   let tabsBar = ExplorerTabBar(), navigationBar = SurfaceView(), commandBar = SurfaceView(), footer = SurfaceView(), sidebar = SurfaceView(), pane = SurfaceView()
   let tabsDocument = SurfaceView(), tabsScroll = NSScrollView(), sidebarScroll = ExplorerSidebarScrollView(), sidebarDocument = SurfaceView()
+  private let sidebarDivider = ExplorerSidebarDivider()
   let errorBar = SurfaceView(), errorLabel = label("", size: 12)
   let errorClose = ExplorerButton(icon: "close"), exitSearch = ExplorerButton(title: NL("退出搜索"))
   let privacySettings = ExplorerButton(title: NL("前往设置"))
@@ -212,7 +215,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   override func loadView() {
     let root = ExplorerRootView(frame: NSRect(x: 0, y: 0, width: 1180, height: 780)); view = root
     root.onLayout = { [weak self] in self?.layoutChrome() }
-    [tabsBar, navigationBar, commandBar, sidebar, content, pane, errorBar, footer].forEach(root.addSubview)
+    [tabsBar, navigationBar, commandBar, sidebar, content, pane, errorBar, footer, sidebarDivider].forEach(root.addSubview)
     tabsBar.color = ExplorerPalette.mica; tabsDocument.color = ExplorerPalette.mica
     navigationBar.color = ExplorerPalette.surface; commandBar.color = ExplorerPalette.toolbar; commandBar.bottomBorder = true
     sidebar.color = ExplorerPalette.sidebar; sidebarDocument.color = ExplorerPalette.sidebar
@@ -249,13 +252,14 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     if desktop != nil {
       root.color = .clear; content.color = .clear; collection.backgroundColors = [.clear]
       fileScroll.drawsBackground = false; fileScroll.contentView.drawsBackground = false
-      [tabsBar, navigationBar, commandBar, sidebar, pane, footer].forEach { $0.isHidden = true }
+      [tabsBar, navigationBar, commandBar, sidebar, pane, footer, sidebarDivider].forEach { $0.isHidden = true }
     }
     content.addSubview(specialView); specialView.isHidden = true
     specialView.onNavigate = { [weak self] in self?.navigate(to: $0) }
     specialView.onVolumesChanged = { [weak self] in self?.refreshProviderCloudDrives(force: true); self?.rebuildSidebar() }
     specialView.onConnected = { [weak self] address in self?.rememberServer(address) }
     sidebarScroll.drawsBackground = false; sidebarScroll.hasVerticalScroller = true; sidebarScroll.autohidesScrollers = true; sidebarScroll.documentView = sidebarDocument; sidebar.addSubview(sidebarScroll)
+    sidebarDivider.onResize = { [weak self] width, finished in self?.resizeNavigationPane(to: width, finished: finished) }
     errorBar.color = ExplorerPalette.errorSurface; errorBar.addSubview(errorLabel); errorBar.addSubview(errorClose); errorBar.addSubview(exitSearch); errorBar.addSubview(privacySettings)
     errorClose.onPress = { [weak self] in self?.lastError = nil; self?.operationError = nil; self?.needsFullDiskAccess = false; self?.render() }
     privacySettings.toolTip = NL("打开系统设置中的完全磁盘访问权限")
@@ -309,7 +313,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func preferences() -> NSDictionary {
     var result: [String: Any] = [:]
-    for key in ["theme", "toolbar", "shortcuts", "showHidden", "compact", "checkboxes", "extensions", "navigationPane", "folderViews", "defaultFolderView", "versionControl", "typedPaths", "paneMode", ExplorerTypography.preferenceKey] { if let value = defaults.object(forKey: key) { result[key] = value } }
+    for key in ["theme", "toolbar", "shortcuts", "showHidden", "compact", "checkboxes", "extensions", "navigationPane", Self.navigationWidthKey, "folderViews", "defaultFolderView", "versionControl", "typedPaths", "paneMode", ExplorerTypography.preferenceKey] { if let value = defaults.object(forKey: key) { result[key] = value } }
     return result as NSDictionary
   }
   private func schedulePreferences() {
@@ -318,6 +322,15 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       guard let self, !self.stopped else { return }
       if self.automaticRefreshBlocked || self.view.window?.firstResponder is NSTextView { self.schedulePreferences(); return }
       let current = self.preferences(); guard current != self.preferenceSnapshot else { return }
+      if current[Self.navigationWidthKey] as? Double != self.preferenceSnapshot[Self.navigationWidthKey] as? Double {
+        let previous = self.preferenceSnapshot.mutableCopy() as! NSMutableDictionary
+        previous[Self.navigationWidthKey] = current[Self.navigationWidthKey]
+        if previous == current {
+          self.preferenceSnapshot = current
+          self.view.needsLayout = true
+          return
+        }
+      }
       let folderChanged = !NSDictionary(dictionary: self.preferenceSnapshot["folderViews"] as? [String: Any] ?? [:]).isEqual(to: current["folderViews"] as? [String: Any] ?? [:]) || !NSDictionary(dictionary: self.preferenceSnapshot["defaultFolderView"] as? [String: Any] ?? [:]).isEqual(to: current["defaultFolderView"] as? [String: Any] ?? [:])
       self.preferenceSnapshot = current
       self.refreshTypography()
@@ -449,8 +462,8 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   func layoutChrome() {
     if desktop != nil { layoutDesktop(); return }
     let width = view.bounds.width, height = view.bounds.height
-    let sidebarWidth: CGFloat = navigationPane ? (width <= 900 ? 175 : width <= 1100 ? 185 : 208) : 0
-    let paneWidth: CGFloat = paneMode.isEmpty ? 0 : (width <= 900 ? 242 : 276)
+    let paneWidth = rightPaneWidth(for: width)
+    let sidebarWidth = navigationPane ? constrainedNavigationWidth(draggedNavigationWidth ?? preferredNavigationWidth) : 0
     let tabSize = ExplorerTabView.size
     let tabTopInset: CGFloat = 8
     tabsBar.frame = NSRect(x: 0, y: 0, width: width, height: tabTopInset + tabSize.height)
@@ -461,6 +474,12 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     footer.frame = NSRect(x: 0, y: height - footerHeight, width: width, height: footerHeight)
     let bodyHeight = max(0, height - bodyTop - footerHeight), errorHeight: CGFloat = lastError == nil && !searchActive ? 0 : 35
     sidebar.frame = NSRect(x: 0, y: bodyTop, width: sidebarWidth, height: bodyHeight); sidebar.isHidden = !navigationPane
+    sidebarDivider.isHidden = sidebarWidth == 0 || bodyHeight == 0
+    let dividerFrame = NSRect(x: max(0, sidebarWidth - 1), y: bodyTop, width: 7, height: bodyHeight)
+    if sidebarDivider.frame != dividerFrame {
+      sidebarDivider.frame = dividerFrame
+      view.window?.invalidateCursorRects(for: sidebarDivider)
+    }
     sidebarScroll.frame = NSRect(x: 0, y: 0, width: max(0, sidebarWidth - 1), height: bodyHeight)
     layoutSidebarRows()
     content.frame = NSRect(x: sidebarWidth, y: bodyTop + errorHeight, width: max(0, width - sidebarWidth - paneWidth), height: bodyHeight - errorHeight)
@@ -542,6 +561,32 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     sizeSlider.frame = NSRect(x: width - 210, y: footerContent.midY - sliderHeight / 2, width: 100, height: sliderHeight)
     for item in [sizeValue, sizeSlider, sizeLabel] { item.isHidden = mode != .icons }
     layoutPane()
+  }
+
+  private func rightPaneWidth(for width: CGFloat) -> CGFloat {
+    paneMode.isEmpty ? 0 : (width <= 900 ? 242 : 276)
+  }
+
+  private var preferredNavigationWidth: CGFloat {
+    let saved = defaults.double(forKey: Self.navigationWidthKey)
+    if saved.isFinite && saved > 0 { return CGFloat(saved) }
+    let width = view.bounds.width
+    return width <= 900 ? 175 : width <= 1100 ? 185 : 208
+  }
+
+  private func constrainedNavigationWidth(_ width: CGFloat) -> CGFloat {
+    let windowWidth = view.bounds.width
+    let available = max(0, windowWidth - rightPaneWidth(for: windowWidth) - 340)
+    return min(max(150, width.rounded()), min(480, available))
+  }
+
+  private func resizeNavigationPane(to width: CGFloat, finished: Bool) {
+    let resized = constrainedNavigationWidth(width)
+    draggedNavigationWidth = finished ? nil : resized
+    if finished, resized != constrainedNavigationWidth(preferredNavigationWidth) {
+      defaults.set(Double(resized), forKey: Self.navigationWidthKey)
+    }
+    if sidebar.frame.width != resized { layoutChrome() }
   }
 
   private func layoutDetailColumns(windowWidth width: CGFloat) {
