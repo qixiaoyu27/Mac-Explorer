@@ -452,6 +452,58 @@ final class ExplorerTabView: NSView {
   }
 }
 
+final class ExplorerSidebarDivider: NSView {
+  var onResize: ((CGFloat, Bool) -> Void)?
+  private var dragStart: (pointer: CGFloat, width: CGFloat)?
+  private var hovered = false
+  private var resizeCursor: NSCursor {
+    if #available(macOS 15, *) { return .columnResize }
+    return .resizeLeftRight
+  }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  override func resetCursorRects() {
+    addCursorRect(bounds, cursor: resizeCursor)
+  }
+
+  override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+  override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard hovered || dragStart != nil else { return }
+    ExplorerPalette.accent.setFill()
+    NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    // The handle starts on the last point of the sidebar and extends into the file pane.
+    dragStart = (event.locationInWindow.x, frame.minX + 1)
+    resizeCursor.set()
+    needsDisplay = true
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let dragStart else { return }
+    onResize?(dragStart.width + event.locationInWindow.x - dragStart.pointer, false)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let dragStart else { return }
+    self.dragStart = nil
+    onResize?(dragStart.width + event.locationInWindow.x - dragStart.pointer, true)
+    hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    needsDisplay = true
+  }
+}
+
 final class ExplorerSidebarScrollView: ExplorerScrollView {
   private weak var hoveredRow: ExplorerSidebarRow?
 
