@@ -56,7 +56,7 @@ enum NativeAddressTabChecks {
     try check(try NativeAddressPath.metadata(docs.appendingPathComponent("Archive.app")).isFolder == false && !NativeAddressPath.metadata(file).isFolder, "Address metadata treats application bundles and files as openable items")
     let entries = try EntryQuery.apply(DirectoryReader.read(docs).entries, showHidden: false, query: "", sort: .name, ascending: true)
     try check(NativeAddressPath.suggestions(entries, prefix: "~/Documents/", name: "a") == ["~/Documents/A", "~/Documents/alpha", "~/Documents/Applications"], "Folder suggestions preserve typed prefixes and exclude app bundles")
-    try check(NativeAddressPath.prefix("file:///tmp/") == nil && NativeAddressPath.prefix("SMB://server/") == nil, "File and SMB URLs do not become folder-prefix suggestions")
+    try check(NativeAddressPath.prefix("file:///tmp/") == nil && NativeAddressPath.prefix("SMB://server/") == nil && NativeAddressPath.prefix("\\\\192.168.1.10\\share/") == nil, "File, SMB, and UNC URLs do not become folder-prefix suggestions")
     try await until { !browser.loading }
     browser.addressBar.editBox._HandleUserAction("\"~/Applications\"")
     try await until { browser.directory.path == apps.path && !browser.loading }

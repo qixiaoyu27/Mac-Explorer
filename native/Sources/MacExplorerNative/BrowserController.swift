@@ -2187,8 +2187,14 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private func connectServer(_ address: String) {
     guard !busy else { return }
     Task { @MainActor [weak self] in
-      do { if let destination = try await NativeNetwork.shared.connection(address) { self?.rememberServer(address); self?.navigate(to: destination) } }
-      catch { self?.operationError = error.localizedDescription; self?.render() }
+      do {
+        if let connected = try await NativeNetwork.shared.connectionTarget(address) {
+          self?.rememberServer(connected.mountURL.absoluteString)
+          let isFolder = (try? connected.destination.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]))
+            .map { $0.isDirectory == true && $0.isPackage != true } ?? true
+          self?.navigate(to: isFolder ? connected.destination : connected.destination.deletingLastPathComponent())
+        }
+      } catch { self?.operationError = error.localizedDescription; self?.render() }
     }
   }
   func rememberServer(_ input: String) {

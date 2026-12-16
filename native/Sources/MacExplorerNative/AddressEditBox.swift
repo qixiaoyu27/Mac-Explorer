@@ -21,7 +21,8 @@ enum NativeAddressPath {
     return NativeAddressMetadata(url: url, isFolder: values.isDirectory == true && values.isPackage != true)
   }
   static func prefix(_ input: String) -> (parent: String, name: String)? {
-    guard !input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("smb:"), !input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("file:"), let slash = input.lastIndex(of: "/") else { return nil }
+    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.lowercased().hasPrefix("smb:"), !trimmed.lowercased().hasPrefix("file:"), !NativeNetwork.isUNCAddress(trimmed), let slash = input.lastIndex(of: "/") else { return nil }
     return (String(input[...slash]), String(input[input.index(after: slash)...]))
   }
   static func suggestions(_ entries: [FileEntry], prefix: String, name: String) -> [String] {
@@ -37,6 +38,7 @@ enum AddressDestination: Sendable {
 
 final class AddressEditBox: NSView, NSTextFieldDelegate {
   let field = ExplorerTextField()
+  var connectSMB: (String) async throws -> (mountURL: URL, destination: URL)? = { try await NativeNetwork.shared.connectionTarget($0) }
   private weak var owner: AddressBand?
   private var original = ""
   private var suggestions: [String] = []
@@ -106,9 +108,13 @@ final class AddressEditBox: NSView, NSTextFieldDelegate {
         let destination: AddressDestination
         if let virtual {
           destination = .location(virtual)
-        } else if input.lowercased().hasPrefix("smb:") {
-          guard let mounted = try await NativeNetwork.shared.connection(input), !Task.isCancelled else { return }
-          destination = .mountedShare(mounted, address: input)
+        } else if input.lowercased().hasPrefix("smb:") || NativeNetwork.isUNCAddress(input) {
+          let connect = self?.connectSMB ?? { try await NativeNetwork.shared.connectionTarget($0) }
+          guard let connected = try await connect(input), !Task.isCancelled else { return }
+          let target = try await Task.detached { try NativeAddressPath.metadata(connected.destination) }.value
+          destination = target.isFolder
+            ? .mountedShare(target.url, address: connected.mountURL.absoluteString)
+            : .item(target.url)
         } else {
           destination = try await Task.detached {
             let target = try NativeAddressPath.metadata(NativeAddressPath.resolve(input, current: current, home: home))

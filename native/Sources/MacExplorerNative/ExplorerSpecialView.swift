@@ -53,7 +53,7 @@ final class ExplorerSpecialView: SurfaceView, NetServiceBrowserDelegate, NetServ
     addSubview(scroll)
     [heading, dropArea, choose, server, connect, refresh, networkStatus, volumeStatus, serverTitle, mountedTitle, discoveredTitle, favoritesTitle, emptyIcon].forEach(document.addSubview)
     heading.font = .systemFont(ofSize: 20, weight: .medium)
-    server.font = .systemFont(ofSize: 13); server.placeholderString = NL("smb://服务器/共享"); server.bezelStyle = .roundedBezel
+    server.font = .systemFont(ofSize: 13); server.placeholderString = NL("smb://服务器/共享 或 \\\\服务器\\共享"); server.bezelStyle = .roundedBezel
     server.delegate = self; refresh.iconName = "refresh"
     emptyIcon.image = ExplorerIcons.image("network", size: 32, color: ExplorerPalette.accent); emptyIcon.isHidden = true
     server.target = self; server.action = #selector(connectServer)
@@ -248,19 +248,26 @@ final class ExplorerSpecialView: SurfaceView, NetServiceBrowserDelegate, NetServ
   }
   private var canConnect: Bool {
     let address = server.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    return !address.isEmpty && address != "smb://"
+    return !address.isEmpty && address != "smb://" && address != "\\\\"
   }
   func controlTextDidChange(_ notification: Notification) { connect.isEnabled = connectionTask != nil || canConnect }
   @objc private func connectServer() {
     if let task = connectionTask { task.cancel(); connect.isEnabled = false; networkStatus.stringValue = NL("正在取消…"); return }
     let input = server.stringValue
-    do { _ = try NativeNetwork.validate(input) } catch { networkStatus.stringValue = NL(error.localizedDescription); return }
+    do { _ = try NativeNetwork.parseSMBTarget(input) } catch { networkStatus.stringValue = NL(error.localizedDescription); return }
     let token = revision; setConnecting(true); networkStatus.stringValue = NL("正在连接…")
     connectionTask = Task { @MainActor [weak self] in
       do {
-        let directory = try await NativeNetwork.shared.connection(input)
+        let connected = try await NativeNetwork.shared.connectionTarget(input)
         guard let self, self.revision == token else { return }; self.connectionTask = nil; self.setConnecting(false)
-        if let directory { self.networkStatus.stringValue = ""; self.onConnected?(input); self.onVolumesChanged?(); self.onNavigate?(directory) }
+        if let connected {
+          let isFolder = (try? connected.destination.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]))
+            .map { $0.isDirectory == true && $0.isPackage != true } ?? true
+          self.networkStatus.stringValue = ""
+          self.onConnected?(connected.mountURL.absoluteString)
+          self.onVolumesChanged?()
+          self.onNavigate?(isFolder ? connected.destination : connected.destination.deletingLastPathComponent())
+        }
         else { self.networkStatus.stringValue = NL("已取消") }
       } catch {
         guard let self, self.revision == token else { return }; self.connectionTask = nil; self.setConnecting(false); self.networkStatus.stringValue = NL(error.localizedDescription)

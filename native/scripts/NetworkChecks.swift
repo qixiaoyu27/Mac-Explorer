@@ -95,6 +95,56 @@ struct NetworkChecks {
     try check(!serviceIdle, "Connection guard released after completion")
     let noMount = try await service.connect("smb://fixture/share") { _ in nil }
     try check(noMount == nil, "Actor cancellation outcome")
+
+    // Windows UNC address parsing, validation, and safe subpath resolution inside a mounted share.
+    try check(NativeNetwork.isUNCAddress("\\\\192.168.1.10") && NativeNetwork.isUNCAddress("  \\\\nas.local\\share ") && !NativeNetwork.isUNCAddress("/Volumes/share") && !NativeNetwork.isUNCAddress("smb://nas/share") && !NativeNetwork.isUNCAddress("\\single"), "Recognize Windows UNC prefix cleanly")
+    for (input, expectedURL, expectedSubpath) in [
+      ("\\\\192.168.1.10", "smb://192.168.1.10", [String]()),
+      ("\\\\192.168.1.10\\", "smb://192.168.1.10", []),
+      (" \\\\192.168.1.10\\share ", "smb://192.168.1.10/share", []),
+      ("\\\\192.168.1.10\\share\\", "smb://192.168.1.10/share", []),
+      ("\\\\nas.local\\团队 文件\\2026 报告\\汇总.pdf", "smb://nas.local/%E5%9B%A2%E9%98%9F%20%E6%96%87%E4%BB%B6", ["2026 报告", "汇总.pdf"]),
+      ("\\\\[::1]:1445\\share\\sub\\", "smb://[::1]:1445/share", ["sub"]),
+      ("smb://192.168.1.10/share", "smb://192.168.1.10/share", []),
+    ] {
+      let target = try NativeNetwork.parseSMBTarget(input)
+      try check(target.mountURL.absoluteString == expectedURL && target.subpath == expectedSubpath, "Parse UNC/SMB target: " + input)
+    }
+    for invalidUNC in [
+      "\\\\", "\\\\\\192.168.1.10", "\\\\?\\C:\\Windows", "\\\\.\\pipe\\demo", "\\\\..\\share",
+      "\\\\user:pass@192.168.1.10\\share", "\\\\user@192.168.1.10\\share",
+      "\\\\192.168.1.10/share", "\\\\192.168.1.10\\\\share", "\\\\192.168.1.10\\share\\\\",
+      "\\\\192.168.1.10\\share\\..\\secret", "\\\\192.168.1.10\\share\\.",
+      "\\\\192.168.1.10:\\share", "\\\\192.168.1.10%40evil\\share",
+      "\\\\192.168.1.10?opt=1", "\\\\192.168.1.10#frag", "\\\\192.168.1.10\\share\0bad",
+      "\\\\192.168.1.10\\share\nbad", "\\\\192.168.1.10:99999\\share",
+    ] {
+      try rejected("invalid UNC address: " + invalidUNC) { _ = try NativeNetwork.parseSMBTarget(invalidUNC) }
+    }
+    let nestedDir = fixture.appendingPathComponent("Sub/Nested", isDirectory: true)
+    try fm.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+    let outsideDir = fm.temporaryDirectory.appendingPathComponent("NativeNetworkOutside-" + UUID().uuidString)
+    try fm.createDirectory(at: outsideDir, withIntermediateDirectories: true); defer { try? fm.removeItem(at: outsideDir) }
+    let escapeLink = fixture.appendingPathComponent("Escape")
+    try fm.createSymbolicLink(at: escapeLink, withDestinationURL: outsideDir)
+    let uncHostResult = try await service.connectTarget("\\\\192.168.1.10") { url in
+      try check(url.absoluteString == "smb://192.168.1.10", "UNC host-only mounts smb://host")
+      return [fixture.path]
+    }
+    try check(uncHostResult?.mountURL.absoluteString == "smb://192.168.1.10" && uncHostResult?.destination.path == fixture.path, "UNC host-only resolves to mounted share root")
+    let uncNestedResult = try await service.connectTarget("\\\\192.168.1.10\\share\\Sub\\Nested") { url in
+      try check(url.absoluteString == "smb://192.168.1.10/share", "UNC subpath mounts only share root")
+      return [fixture.path]
+    }
+    try check(uncNestedResult?.mountURL.absoluteString == "smb://192.168.1.10/share" && uncNestedResult?.destination.path == nestedDir.path, "UNC subpath resolves inside mounted share")
+    do {
+      _ = try await service.connectTarget("\\\\192.168.1.10\\share\\Missing") { _ in [fixture.path] }
+      fatalError("Accepted missing UNC subpath")
+    } catch { checks += 1 }
+    do {
+      _ = try await service.connectTarget("\\\\192.168.1.10\\share\\Escape") { _ in [fixture.path] }
+      fatalError("Accepted symlink escape in UNC subpath")
+    } catch { checks += 1 }
     print("Native network/volume checks passed: \(checks); no real SMB connection or eject operation.")
   }
 }

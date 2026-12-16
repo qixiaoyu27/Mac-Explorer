@@ -407,6 +407,28 @@ enum NativeWorkflowChecks {
       try check(controls.contains { $0.accessibilityLabel() == NL("默认打开") } && controls.contains { $0.accessibilityLabel() == NL("界面文字") } && !controls.contains { $0.title == NL("日常精简") }, "\(size) pt: settings retain startup and font controls without a profile mode")
       if size == 24, let bitmap = settings.bitmapImageRepForCachingDisplay(in: settings.bounds) { settings.cacheDisplay(in: settings.bounds, to: bitmap); try bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("workflow-settings-24pt.png")) }
     }
+    // UNC address bar routing: skip local completion, reject malformed UNC, and navigate/remember normalized SMB share.
+    try check(NativeAddressPath.prefix("\\\\192.168.1.10\\share/") == nil, "UNC addresses skip local folder autocomplete")
+    let uncRoot = root.appendingPathComponent("UNCShare", isDirectory: true)
+    let uncSub = uncRoot.appendingPathComponent("Reports", isDirectory: true)
+    try fm.createDirectory(at: uncSub, withIntermediateDirectories: true)
+    var mountedUNCInputs: [String] = []
+    browser.addressBar.editBox.connectSMB = { input in
+      let target = try NativeNetwork.parseSMBTarget(input)
+      mountedUNCInputs.append(target.mountURL.absoluteString)
+      let dest = try NativeNetwork.resolveSubpath(target.subpath, inside: uncRoot)
+      return (target.mountURL, dest)
+    }
+    browser.errorClose.onPress?()
+    browser.addressBar.editBox._HandleUserAction("\\\\\\192.168.1.10")
+    try await until { browser.lastError != nil }
+    try check(browser.lastError == NL("请输入有效的 SMB 服务器地址，例如 smb://server/share 或 \\\\192.168.1.10\\share。"), "Malformed triple-backslash UNC reports SMB address validation error")
+    browser.errorClose.onPress?()
+    browser.addressBar.editBox._HandleUserAction("\\\\192.168.1.10\\share\\Reports")
+    try await until { browser.directory.path == uncSub.path && !browser.loading }
+    try check(mountedUNCInputs == ["smb://192.168.1.10/share"] &&
+              defaults.stringArray(forKey: "recentSMBServers")?.first == "smb://192.168.1.10/share", "Address bar UNC navigates into mounted subpath and remembers normalized SMB URL")
+
     var reconnectCancelled = false
     var reconnectStarted = false
     browser.reconnectServer = { _ in

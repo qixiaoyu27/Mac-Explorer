@@ -154,11 +154,23 @@ final class NativeMountRequest: @unchecked Sendable {
   }
 }
 
+public struct NativeSMBTarget: Equatable, Sendable {
+  public let mountURL: URL
+  public let subpath: [String]
+  public init(mountURL: URL, subpath: [String] = []) {
+    self.mountURL = mountURL
+    self.subpath = subpath
+  }
+}
+
 public actor NativeNetwork {
   public static let shared = NativeNetwork()
   public private(set) var isConnecting = false
   public init() {}
   public static func failure(_ message: String) -> NSError { NSError(domain: "MacExplorer.Network", code: 1, userInfo: [NSLocalizedDescriptionKey: NL(message)]) }
+  public static func isUNCAddress(_ input: String) -> Bool {
+    input.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("\\\\")
+  }
   public static func validate(_ input: String) throws -> URL {
     let failure = Self.failure("请输入有效的 SMB 服务器地址，例如 smb://server/share。")
     guard !input.isEmpty, input.utf16.count <= 2048, !input.contains("\\"), !input.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw failure }
@@ -179,8 +191,80 @@ public actor NativeNetwork {
     parts.scheme = "smb"
     guard let url = parts.url else { throw failure }; return url
   }
+  public static func parseSMBTarget(_ input: String) throws -> NativeSMBTarget {
+    let failure = Self.failure("请输入有效的 SMB 服务器地址，例如 smb://server/share 或 \\\\192.168.1.10\\share。")
+    let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty, value.utf16.count <= 2048,
+      !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { throw failure }
+    if value.hasPrefix("\\\\") {
+      let remainder = value.dropFirst(2)
+      guard !remainder.isEmpty, !remainder.hasPrefix("\\"), !remainder.contains("/") else { throw failure }
+      var rawParts = remainder.split(separator: "\\", omittingEmptySubsequences: false).map(String.init)
+      // Allow a single trailing backslash such as \\192.168.1.10\ or \\192.168.1.10\share\.
+      if rawParts.count > 1 && rawParts.last == "" { rawParts.removeLast() }
+      guard let hostAuthority = rawParts.first, !hostAuthority.isEmpty,
+        hostAuthority != ".", hostAuthority != "..", hostAuthority != "?",
+        !hostAuthority.hasSuffix(":"),
+        !hostAuthority.contains("@"), !hostAuthority.contains("?"), !hostAuthority.contains("#"), !hostAuthority.contains("%"),
+        !hostAuthority.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }) else {
+        throw failure
+      }
+      let pathParts = Array(rawParts.dropFirst())
+      guard pathParts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { throw failure }
+      guard var components = URLComponents(string: "smb://" + hostAuthority),
+        components.query == nil, components.fragment == nil, components.user == nil, components.password == nil,
+        components.path.isEmpty else {
+        throw failure
+      }
+      if let share = pathParts.first {
+        components.path = "/" + share
+      }
+      guard let rawURL = components.url?.absoluteString else { throw failure }
+      do {
+        let mountURL = try Self.validate(rawURL)
+        return NativeSMBTarget(mountURL: mountURL, subpath: Array(pathParts.dropFirst()))
+      } catch {
+        throw failure
+      }
+    }
+    do {
+      return NativeSMBTarget(mountURL: try Self.validate(value), subpath: [])
+    } catch {
+      throw failure
+    }
+  }
+  public static func resolveSubpath(_ components: [String], inside mountRoot: URL) throws -> URL {
+    guard !components.isEmpty else { return mountRoot }
+    let rootReal = mountRoot.resolvingSymlinksInPath().standardizedFileURL
+    let rootPrefix = rootReal.path.hasSuffix("/") ? rootReal.path : rootReal.path + "/"
+    var current = mountRoot
+    for part in components {
+      guard !part.isEmpty, part != ".", part != "..", !part.contains("/"), !part.contains("\\"),
+        !part.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+        throw failure("共享路径无效。")
+      }
+      current = current.appendingPathComponent(part)
+      let resolved = current.resolvingSymlinksInPath().standardizedFileURL.path
+      guard resolved == rootReal.path || resolved.hasPrefix(rootPrefix) else {
+        throw failure("共享路径超出挂载目录范围。")
+      }
+    }
+    guard FileManager.default.fileExists(atPath: current.path) else {
+      throw failure("共享目录中找不到指定路径。")
+    }
+    return current.standardizedFileURL
+  }
   public func connection(_ input: String) async throws -> URL? {
     try await connect(input) { url in try await NativeMountRequest().run(url) }
+  }
+  public func connectionTarget(_ input: String) async throws -> (mountURL: URL, destination: URL)? {
+    try await connectTarget(input) { url in try await NativeMountRequest().run(url) }
+  }
+  func connectTarget(_ input: String, mount: @escaping (URL) async throws -> [String]?) async throws -> (mountURL: URL, destination: URL)? {
+    let target = try Self.parseSMBTarget(input)
+    guard let mounted = try await connect(target.mountURL.absoluteString, mount: mount) else { return nil }
+    let destination = try Self.resolveSubpath(target.subpath, inside: mounted)
+    return (target.mountURL, destination)
   }
   // The injected mount operation keeps concurrency checks testable without contacting a real server.
   func connect(_ input: String, mount: @escaping (URL) async throws -> [String]?) async throws -> URL? {
