@@ -225,6 +225,22 @@ enum NativeNavigationStateChecks {
     browser.navigationPane = true; browser.layoutChrome()
     try check(!divider.isHidden && browser.sidebar.frame.width == resizedWidth, "Showing the sidebar restores the chosen width")
 
+    let midDragEdge = NSPoint(x: browser.sidebar.frame.maxX + 2, y: browser.sidebar.frame.midY)
+    let midDragPoint = browser.view.convert(midDragEdge, to: nil)
+    func midDragEvent(_ type: NSEvent.EventType, delta: CGFloat) -> NSEvent {
+      NSEvent.mouseEvent(with: type, location: NSPoint(x: midDragPoint.x + delta, y: midDragPoint.y), modifierFlags: [],
+                         timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                         pressure: type == .leftMouseUp ? 0 : 1)!
+    }
+    divider.mouseEntered(with: midDragEvent(.leftMouseDown, delta: 0))
+    divider.mouseDown(with: midDragEvent(.leftMouseDown, delta: 0))
+    divider.mouseDragged(with: midDragEvent(.leftMouseDragged, delta: -40))
+    try check(divider.isDragging && browser.sidebar.frame.width == resizedWidth - 40, "An uncommitted drag temporarily previews the new sidebar width")
+    browser.navigationPane = false; browser.layoutChrome()
+    try check(!divider.isDragging && !divider.hovered, "Hiding the sidebar cancels any in-flight drag and clears hover state")
+    browser.navigationPane = true; browser.layoutChrome()
+    try check(browser.sidebar.frame.width == resizedWidth, "Showing the sidebar after an interrupted drag restores the committed width")
+
     browser.viewMenu().first(where: { $0.title == NL("详细信息窗格") })?.action?()
     window.setContentSize(NSSize(width: 800, height: 600)); browser.layoutChrome()
     try check(browser.sidebar.frame.width < resizedWidth && browser.content.frame.width >= 340 &&

@@ -260,6 +260,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     specialView.onConnected = { [weak self] address in self?.rememberServer(address) }
     sidebarScroll.drawsBackground = false; sidebarScroll.hasVerticalScroller = true; sidebarScroll.autohidesScrollers = true; sidebarScroll.documentView = sidebarDocument; sidebar.addSubview(sidebarScroll)
     sidebarDivider.onResize = { [weak self] width, finished in self?.resizeNavigationPane(to: width, finished: finished) }
+    sidebarDivider.onCancel = { [weak self] in self?.cancelNavigationPaneResize() }
     errorBar.color = ExplorerPalette.errorSurface; errorBar.addSubview(errorLabel); errorBar.addSubview(errorClose); errorBar.addSubview(exitSearch); errorBar.addSubview(privacySettings)
     errorClose.onPress = { [weak self] in self?.lastError = nil; self?.operationError = nil; self?.needsFullDiskAccess = false; self?.render() }
     privacySettings.toolTip = NL("打开系统设置中的完全磁盘访问权限")
@@ -587,6 +588,12 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       defaults.set(Double(resized), forKey: Self.navigationWidthKey)
     }
     if sidebar.frame.width != resized { layoutChrome() }
+  }
+
+  private func cancelNavigationPaneResize() {
+    guard draggedNavigationWidth != nil else { return }
+    draggedNavigationWidth = nil
+    view.needsLayout = true
   }
 
   private func layoutDetailColumns(windowWidth width: CGFloat) {

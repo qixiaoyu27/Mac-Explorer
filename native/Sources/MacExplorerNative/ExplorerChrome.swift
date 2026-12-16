@@ -454,8 +454,11 @@ final class ExplorerTabView: NSView {
 
 final class ExplorerSidebarDivider: NSView {
   var onResize: ((CGFloat, Bool) -> Void)?
+  var onCancel: (() -> Void)?
   private var dragStart: (pointer: CGFloat, width: CGFloat)?
-  private var hovered = false
+  private(set) var hovered = false
+  private var cursorPushed = false
+  var isDragging: Bool { dragStart != nil }
   private var resizeCursor: NSCursor {
     if #available(macOS 15, *) { return .columnResize }
     return .resizeLeftRight
@@ -476,17 +479,28 @@ final class ExplorerSidebarDivider: NSView {
 
   override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+  override func viewDidHide() { super.viewDidHide(); cancelInteraction() }
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow == nil { cancelInteraction() }
+    super.viewWillMove(toWindow: newWindow)
+  }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
 
   override func draw(_ dirtyRect: NSRect) {
     guard hovered || dragStart != nil else { return }
-    ExplorerPalette.accent.setFill()
-    NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      ExplorerPalette.accent.setFill()
+      NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+    }
   }
 
   override func mouseDown(with event: NSEvent) {
     // The handle starts on the last point of the sidebar and extends into the file pane.
     dragStart = (event.locationInWindow.x, frame.minX + 1)
-    resizeCursor.set()
+    if !cursorPushed {
+      resizeCursor.push()
+      cursorPushed = true
+    }
     needsDisplay = true
   }
 
@@ -500,7 +514,26 @@ final class ExplorerSidebarDivider: NSView {
     self.dragStart = nil
     onResize?(dragStart.width + event.locationInWindow.x - dragStart.pointer, true)
     hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    finishCursor()
     needsDisplay = true
+  }
+
+  private func finishCursor() {
+    if cursorPushed {
+      NSCursor.pop()
+      cursorPushed = false
+    }
+    window?.invalidateCursorRects(for: self)
+  }
+
+  private func cancelInteraction() {
+    let wasDragging = dragStart != nil
+    let wasHovered = hovered
+    dragStart = nil
+    hovered = false
+    finishCursor()
+    if wasDragging { onCancel?() }
+    if wasDragging || wasHovered { needsDisplay = true }
   }
 }
 
