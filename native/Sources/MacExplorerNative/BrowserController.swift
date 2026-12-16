@@ -2667,7 +2667,26 @@ extension BrowserController {
     }
     return (groups, unavailable)
   }
-  func openExternal(_ group: ExternalOpenGroup) {
+  static let openExternalInNewTabKey = "openExternalInNewTab"
+  var opensExternalInNewTab: Bool { defaults.object(forKey: Self.openExternalInNewTabKey) as? Bool ?? true }
+  func openExternalTab(_ group: ExternalOpenGroup) {
+    if let desktop { desktop.openFolder(group.directory); return }
+    rememberLocationState()
+    let tab = group.initialTab
+    tabs.append(tab)
+    activeTab = tabs.count - 1
+    prepareLocationState(tab.locationStates[0] ?? BrowserLocationState())
+    search.stringValue = ""; searchActive = false
+    restoreView(directory, touch: true)
+    reload()
+    view.layoutSubtreeIfNeeded()
+    tabsDocument.subviews.last?.scrollToVisible(tabsDocument.subviews.last!.bounds)
+  }
+  func openExternal(_ group: ExternalOpenGroup, preferNewTab: Bool = false) {
+    if preferNewTab && desktop == nil && (searchActive || !sameLocation(directory, group.directory)) {
+      openExternalTab(group)
+      return
+    }
     navigate(to: group.directory)
     guard !group.selection.isEmpty else { return }
     // Replaces the state navigate prepared, which would otherwise reveal the previous folder.

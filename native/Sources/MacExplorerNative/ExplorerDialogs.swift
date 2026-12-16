@@ -1170,14 +1170,23 @@ final class EDSettingsBody: EDView {
         guard let restore else { return }; restore.checked.toggle()
         browser?.defaults.set(restore.checked, forKey: NativeSessions.restoreAfterQuitKey)
       }
-      startup.content.addSubview(destination); startup.content.addSubview(restore); startup.content.addSubview(folderPath)
+      let openExternalTab = EDButton(title: NL("外部打开或定位时在新标签页打开"), style: .checkbox)
+      openExternalTab.checked = browser.opensExternalInNewTab
+      openExternalTab.onPress = { [weak openExternalTab, weak browser] in
+        guard let openExternalTab else { return }; openExternalTab.checked.toggle()
+        browser?.defaults.set(openExternalTab.checked, forKey: BrowserController.openExternalInNewTabKey)
+      }
+      startup.content.addSubview(destination); startup.content.addSubview(restore); startup.content.addSubview(openExternalTab); startup.content.addSubview(folderPath)
       startup.arrange = { rect in
         destination.frame = NSRect(x: 0, y: 0, width: rect.width, height: 32)
         let extra: CGFloat = folderPath.isHidden ? 0 : ExplorerTypography.rowHeight + 4
         folderPath.frame = NSRect(x: 0, y: 38, width: rect.width, height: ExplorerTypography.rowHeight)
         restore.frame = NSRect(x: 0, y: 40 + extra, width: rect.width, height: ExplorerTypography.rowHeight)
+        openExternalTab.frame = NSRect(x: 0, y: 40 + extra + ExplorerTypography.rowHeight + 6, width: rect.width, height: ExplorerTypography.rowHeight)
       }
-      content.flow.add(startup) { _ in 94 + (folderPath.isHidden ? 0 : ExplorerTypography.rowHeight + 4) }
+      content.flow.add(startup) { _ in
+        max(26, ExplorerTypography.lineHeight + 8) + 46 + ExplorerTypography.rowHeight * 2 + (folderPath.isHidden ? 0 : ExplorerTypography.rowHeight + 4)
+      }
     }
     if let browser {
       let density = EDGroup(NL("布局间距"))

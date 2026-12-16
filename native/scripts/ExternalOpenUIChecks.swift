@@ -56,12 +56,50 @@ enum NativeExternalOpenChecks {
     }
     try await loaded(root)
     try check(!visible(target), "External target starts outside the visible file list")
+    try check(browser.opensExternalInNewTab, "Opening external reveals in a new tab defaults on")
+    let initialTabs = browser.tabs.count
     delegate.application(NSApp, open: [target]); try await loaded(root)
-    try check(browser.selectedPaths == [target.path] && visible(target), "A running app selects and scrolls to the externally requested file")
+    try check(browser.tabs.count == initialTabs && browser.selectedPaths == [target.path] && visible(target), "A running app selects and scrolls to the externally requested file in the same folder without duplicating tabs")
     try check(window.presentationCalls == ["present"], "An external request presents the existing window")
+
     browser.navigate(to: child); try await loaded(child)
+    let childTabIndex = browser.activeTab, tabsBeforeNewTab = browser.tabs.count
     delegate.application(NSApp, open: [target]); try await loaded(root)
-    try check(browser.selectedPaths == [target.path] && visible(target) && !visible(child), "External reveal from a child folder overrides the parent-navigation scroll target")
+    try check(browser.tabs.count == tabsBeforeNewTab + 1 && browser.activeTab != childTabIndex &&
+              browser.tabs[childTabIndex].directory.path == child.path &&
+              browser.selectedPaths == [target.path] && visible(target), "An external reveal for a different folder opens a new tab and preserves the existing tab")
+
+    browser.search.stringValue = "File 290"; browser.searchBox.onSearch?()
+    let searchDeadline = Date().addingTimeInterval(8)
+    while browser.loading || browser.exitSearch.isHidden {
+      guard Date() < searchDeadline else { throw NativeSmoke.Failure(description: "Search before external reveal timed out") }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    let tabsBeforeSearchReveal = browser.tabs.count
+    delegate.application(NSApp, open: [target]); try await loaded(root)
+    try check(browser.tabs.count == tabsBeforeSearchReveal + 1 && browser.exitSearch.isHidden && browser.selectedPaths == [target.path], "An external reveal while searching opens a new tab instead of discarding search results")
+
+    defaults.set(false, forKey: BrowserController.openExternalInNewTabKey)
+    browser.navigate(to: child); try await loaded(child)
+    let tabsWhenReusing = browser.tabs.count
+    delegate.application(NSApp, open: [target]); try await loaded(root)
+    try check(browser.tabs.count == tabsWhenReusing && browser.selectedPaths == [target.path] && visible(target) && !visible(child), "With new-tab external opening disabled, reveal reuses the active tab and overrides the parent-navigation scroll target")
+    defaults.set(true, forKey: BrowserController.openExternalInNewTabKey)
+
+    let settings = EDSettingsBody(theme: "light", toolbar: [], shortcutRows: [], onTheme: { _ in }, onToolbar: nil, onShortcut: nil, shortcutDefaults: [:], folderDefaults: [:], onFolderDefaults: nil, onResetFolders: nil)
+    settings.browser = browser; settings.openTab(0); settings.frame = NSRect(x: 0, y: 0, width: 850, height: 600); settings.layoutSubtreeIfNeeded()
+    func findToggle(in view: NSView) -> EDButton? {
+      if let button = view as? EDButton, button.title == NL("外部打开或定位时在新标签页打开") { return button }
+      for child in view.subviews { if let match = findToggle(in: child) { return match } }
+      return nil
+    }
+    guard let externalTabToggle = findToggle(in: settings) else { throw NativeSmoke.Failure(description: "General settings must include the external new-tab checkbox") }
+    try check(externalTabToggle.checked, "The external new-tab checkbox reflects the stored preference")
+    externalTabToggle.onPress?()
+    try check(!externalTabToggle.checked && !browser.opensExternalInNewTab, "Toggling the checkbox updates the external new-tab preference")
+    externalTabToggle.onPress?()
+    try check(externalTabToggle.checked && browser.opensExternalInNewTab, "Re-enabling the checkbox restores new-tab external opening")
+
     browser.setView(.icons, size: 64)
     delegate.application(NSApp, open: [root.appendingPathComponent("File 000.txt")]); try await loaded(root)
     try check(!visible(target), "Icon view target also starts outside its viewport")

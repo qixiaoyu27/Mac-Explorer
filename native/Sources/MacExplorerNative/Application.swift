@@ -256,13 +256,13 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     let (groups, unavailable) = BrowserController.externalGroups(urls)
     if let owner = externalWindow() {
       if owner !== window { activate(owner) }
-      if let first = groups.first { browser.openExternal(first) }
+      if let first = groups.first { browser.openExternal(first, preferNewTab: browser.opensExternalInNewTab) }
     } else if let first = groups.first {
       createWindow(tab: first.initialTab, source: browser, at: nextWindowPosition, show: false)
     } else {
       createNewWindow(show: false)
     }
-    for group in groups.dropFirst() { browser.openTab(at: group.directory); browser.openExternal(group) }
+    for group in groups.dropFirst() { browser.openExternalTab(group) }
     if unavailable > 0 { browser.reportUnavailableExternalItems() }
     summon()
   }
