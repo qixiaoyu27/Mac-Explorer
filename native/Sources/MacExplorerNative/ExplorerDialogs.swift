@@ -360,6 +360,25 @@ fileprivate final class EDPresentation {
     surface.layoutSubtreeIfNeeded()
     panel.recalculateKeyViewLoop()
     if let focus { panel.makeFirstResponder(focus) }
+    if let dimView = dim.contentView, let dimLayer = ExplorerMotion.ensureLayer(dimView) {
+      dimLayer.removeAnimation(forKey: "explorer.dialog.dim")
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = Float(0)
+      fade.toValue = Float(1)
+      fade.duration = ExplorerMotion.reduceMotion ? 0.07 : 0.12
+      fade.timingFunction = ExplorerMotion.smoothOutCurve
+      dimLayer.add(fade, forKey: "explorer.dialog.dim")
+    }
+    ExplorerMotion.animateEntrance(
+      of: surface,
+      fromScale: 0.94,
+      fromOffset: CGPoint(x: 0, y: 9),
+      fromOpacity: 0.2,
+      stiffness: ExplorerMotion.Spring.sheet.stiffness,
+      damping: ExplorerMotion.Spring.sheet.damping,
+      maxDuration: 0.195,
+      key: "explorer.dialog.open"
+    )
   }
 
   fileprivate func refreshTypography(by delta: CGFloat) {
@@ -1087,6 +1106,8 @@ final class EDSettingsBody: EDView {
   func openTab(_ index: Int) { select(max(0, min(3, index))) }
   func refreshTypography() { select(section) }
   private func select(_ index: Int) {
+    let previous = section
+    let animated = window != nil && previous != index
     section = index
     resetScroll = true
     tabs.enumerated().forEach { $0.element.checked = $0.offset == index }
@@ -1104,6 +1125,19 @@ final class EDSettingsBody: EDView {
     content.scroll.reflectScrolledClipView(content.scroll.contentView)
     needsLayout = true
     content.needsLayout = true
+    if animated {
+      let dx: CGFloat = index > previous ? 10 : -10
+      ExplorerMotion.animateEntrance(
+        of: content,
+        fromScale: 0.994,
+        fromOffset: CGPoint(x: dx, y: 0),
+        fromOpacity: 0.35,
+        stiffness: ExplorerMotion.Spring.crisp.stiffness,
+        damping: ExplorerMotion.Spring.crisp.damping,
+        maxDuration: 0.145,
+        key: "explorer.settings.tab"
+      )
+    }
   }
   private func general() {
     content.flow.gap = 20

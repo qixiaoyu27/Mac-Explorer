@@ -136,10 +136,24 @@ final class AddressBarControl: NSView {
   func SetOwner(_ owner: AddressBand) { self.owner = owner }
 
   func SetEditMode(_ editing: Bool) {
+    let changed = PART_BreadcrumbBar.isHidden != editing
     PART_BreadcrumbBar.isHidden = editing
     PART_AutoSuggestBox.isHidden = !editing
     needsLayout = true
     needsDisplay = true
+    if changed, window != nil {
+      let target: NSView = editing ? PART_AutoSuggestBox : PART_BreadcrumbBar
+      ExplorerMotion.animateEntrance(
+        of: target,
+        fromScale: 0.992,
+        fromOffset: .zero,
+        fromOpacity: 0.35,
+        stiffness: ExplorerMotion.Spring.crisp.stiffness,
+        damping: ExplorerMotion.Spring.crisp.damping,
+        maxDuration: 0.13,
+        key: "explorer.address"
+      )
+    }
   }
 
   func FocusEditor() {

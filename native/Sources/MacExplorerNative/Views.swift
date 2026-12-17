@@ -27,6 +27,7 @@ class SurfaceView: NSView {
   var topBorder = false
   var rightBorder = false
   var leftBorder = false
+  var onAppearanceChange: (() -> Void)?
   override var isFlipped: Bool { true }
   override func draw(_ dirtyRect: NSRect) {
     NSBezierPath(rect: bounds).addClip(); color.setFill(); bounds.fill()
@@ -36,7 +37,7 @@ class SurfaceView: NSView {
     if rightBorder { NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
     if leftBorder { NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill() }
   }
-  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+  override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); onAppearanceChange?(); needsDisplay = true }
 }
 
 enum FilePaneHit {

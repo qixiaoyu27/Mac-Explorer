@@ -149,6 +149,10 @@ final class ExplorerMenu: NSObject {
   private var monitor: Any?
   private var quickButtons: [MenuQuickAction] = []
   private var rows: [MenuRow] = []
+  private let hoverPillLayer = CALayer()
+  private var hoverPillVisible = false
+  private var hoverInset: CGFloat = 2
+  private var surfaceView: SurfaceView?
   private var selected = -1
   private var loadingChildren: Task<Void, Never>?
   private weak var parent: ExplorerMenu?
@@ -164,6 +168,7 @@ final class ExplorerMenu: NSObject {
     let menu = ExplorerMenu(items: items, at: point, owner: owner, quickActions: quickActions, style: style)
     current = menu
     menu.panel.makeKeyAndOrderFront(nil)
+    menu.animatePresentation(isSubmenu: false)
     menu.monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak menu] event in
       guard let menu else { return event }
       if event.type == .keyDown { return menu.handleKey(event) ? nil : event }
@@ -214,6 +219,13 @@ final class ExplorerMenu: NSObject {
     scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
     let surface = SurfaceView(frame: NSRect(x: 0, y: 0, width: scroll.frame.width, height: documentHeight))
     surface.color = .clear
+    surface.wantsLayer = true
+    surfaceView = surface
+    hoverInset = layout.highlightInset
+    hoverPillLayer.cornerRadius = 4
+    hoverPillLayer.zPosition = 0.5
+    hoverPillLayer.opacity = 0
+    surface.layer?.addSublayer(hoverPillLayer)
     scroll.documentView = surface; background.addSubview(scroll)
     let contentWidth = scroll.contentSize.width
     surface.frame.size.width = contentWidth
@@ -248,9 +260,13 @@ final class ExplorerMenu: NSObject {
       }
       let row = MenuRow(item: item, frame: NSRect(x: layout.rowInset, y: y, width: rowWidth, height: rowHeight), menuLayout: layout)
       let index = rows.count
+      row.wantsLayer = true
+      row.layer?.zPosition = 1
       row.hover = { [weak self] in self?.highlight(index) }
+      row.unhover = { [weak self] in self?.unhighlight(index) }
+      row.pressChanged = { [weak self] pressed in self?.updateHoverPill(index: index, pressed: pressed) }
       row.perform = { [weak self] in self?.activate(index) }
-      row.fill.install(behind: row, in: surface, horizontalInset: layout.highlightInset)
+      surface.addSubview(row)
       rows.append(row); y += rowHeight
     }
     owner.addChildWindow(panel, ordered: .above)
@@ -267,6 +283,56 @@ final class ExplorerMenu: NSObject {
     panel.removeChildWindow(shadowPanel); shadowPanel.orderOut(nil)
     owner?.removeChildWindow(panel); panel.orderOut(nil)
   }
+  private func animatePresentation(isSubmenu: Bool) {
+    if let content = panel.contentView {
+      let anchor = CGPoint(x: isSubmenu ? 0 : content.bounds.minX + min(36, content.bounds.width * 0.25), y: 0)
+      ExplorerMotion.animateEntrance(
+        of: content,
+        anchorCenter: anchor,
+        fromScale: 0.955,
+        fromOffset: isSubmenu ? CGPoint(x: -6, y: 0) : CGPoint(x: 0, y: -5),
+        fromOpacity: 0.2,
+        maxDuration: 0.15,
+        key: "explorer.menu.open"
+      )
+    }
+    if let shadowContent = shadowPanel.contentView, let shadowLayer = ExplorerMotion.ensureLayer(shadowContent) {
+      shadowLayer.removeAnimation(forKey: "explorer.menu.shadow")
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = Float(0)
+      fade.toValue = Float(1)
+      fade.duration = ExplorerMotion.reduceMotion ? 0.06 : 0.11
+      fade.timingFunction = ExplorerMotion.smoothOutCurve
+      shadowLayer.add(fade, forKey: "explorer.menu.shadow")
+    }
+  }
+
+  private func unhighlight(_ index: Int) {
+    guard selected == index, child == nil else { return }
+    selected = -1
+    hoverPillVisible = false
+    ExplorerMotion.animateOpacity(hoverPillLayer, to: 0, animated: true, duration: 0.065)
+  }
+
+  private func updateHoverPill(index: Int, pressed: Bool) {
+    guard rows.indices.contains(index), rows[index].item.enabled, let surface = surfaceView else { return }
+    let target = rows[index].frame.insetBy(dx: hoverInset, dy: 2)
+    surface.effectiveAppearance.performAsCurrentDrawingAppearance {
+      let color = (pressed ? MenuAppearance.pressed : MenuAppearance.hover).cgColor
+      ExplorerMotion.animateBackgroundColor(hoverPillLayer, to: color, animated: hoverPillVisible, duration: 0.065)
+    }
+    ExplorerMotion.springLayerFrame(
+      hoverPillLayer,
+      to: target,
+      animated: hoverPillVisible,
+      stiffness: ExplorerMotion.Spring.crisp.stiffness,
+      damping: ExplorerMotion.Spring.crisp.damping,
+      maxDuration: 0.115
+    )
+    ExplorerMotion.animateOpacity(hoverPillLayer, to: 1, animated: !hoverPillVisible, duration: 0.06)
+    hoverPillVisible = true
+  }
+
   private func highlight(_ index: Int) {
     guard rows.indices.contains(index), rows[index].item.enabled else { return }
     if selected == index, child != nil { return }
@@ -274,12 +340,14 @@ final class ExplorerMenu: NSObject {
     selected = index
     rows[index].scrollToVisible(rows[index].bounds)
     for (i, row) in rows.enumerated() { row.highlighted = i == index }
+    updateHoverPill(index: index, pressed: false)
     let item = rows[index].item
     if item.hasSubmenu, let owner {
       let rect = panel.convertToScreen(rows[index].convert(rows[index].bounds, to: nil))
       child = ExplorerMenu(items: item.children, at: NSPoint(x: rect.maxX + 5, y: rect.maxY + 5), owner: owner, parent: self)
       rows[index].submenuOpen = true
       child?.panel.orderFront(nil)
+      child?.animatePresentation(isSubmenu: true)
       if let load = item.loadChildren {
         loadingChildren = Task { @MainActor [weak self, weak owner] in
           let items = await load()
@@ -306,6 +374,8 @@ final class ExplorerMenu: NSObject {
     closeChild()
     if rows.indices.contains(selected) { rows[selected].highlighted = false }
     selected = -1
+    hoverPillVisible = false
+    ExplorerMotion.animateOpacity(hoverPillLayer, to: 0, animated: true, duration: 0.06)
     return panel.makeFirstResponder(enabled[(current + step + enabled.count) % enabled.count])
   }
   private func handleKey(_ event: NSEvent) -> Bool {
@@ -328,7 +398,10 @@ final class ExplorerMenu: NSObject {
       if let parent {
         parent.panel.makeKeyAndOrderFront(nil)
         parent.closeChild()
-        parent.rows[parent.selected].highlighted = true
+        if parent.rows.indices.contains(parent.selected) {
+          parent.rows[parent.selected].highlighted = true
+          parent.updateHoverPill(index: parent.selected, pressed: false)
+        }
       } else { Self.dismiss() }
     case 36, 49, 76:
       if let button = panel.firstResponder as? MenuQuickAction, button.isEnabled { button.performClick(nil) }
@@ -477,10 +550,17 @@ private final class MenuRow: NSView {
   let fill = MenuItemFill()
   private let menuLayout: MenuLayout
   var hover: (() -> Void)?
+  var unhover: (() -> Void)?
+  var pressChanged: ((Bool) -> Void)?
   var perform: (() -> Void)?
   var highlighted = false { didSet { updateFill() } }
   var submenuOpen = false { didSet { updateFill() } }
-  private var pressed = false { didSet { updateFill(); needsDisplay = true } }
+  private var pressed = false {
+    didSet {
+      if pressed != oldValue { pressChanged?(pressed) }
+      updateFill(); needsDisplay = true
+    }
+  }
   override var isFlipped: Bool { true }
   init(item: ExplorerMenuItem, frame: NSRect, menuLayout: MenuLayout) {
     self.item = item
@@ -496,7 +576,7 @@ private final class MenuRow: NSView {
   }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseEntered(with event: NSEvent) { hover?() }
-  override func mouseExited(with event: NSEvent) { highlighted = false }
+  override func mouseExited(with event: NSEvent) { highlighted = false; unhover?() }
   override func mouseDown(with event: NSEvent) { pressed = item.enabled }
   override func mouseDragged(with event: NSEvent) { pressed = item.enabled && bounds.contains(convert(event.locationInWindow, from: nil)) }
   override func mouseUp(with event: NSEvent) {

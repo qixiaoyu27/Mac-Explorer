@@ -35,7 +35,20 @@ final class NativeTransferPanel: NSObject, NSWindowDelegate {
     for view in [label, progress, statistics, cancel] { window.contentView?.addSubview(view) }
     if let parent { window.setFrameOrigin(NSPoint(x: parent.frame.midX - 220, y: parent.frame.midY - 88)) } else { window.center() }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-      guard let self, self.showsWindows, !self.finished else { return }; self.window.orderFront(nil)
+      guard let self, self.showsWindows, !self.finished else { return }
+      self.window.orderFront(nil)
+      if let contentView = self.window.contentView {
+        ExplorerMotion.animateEntrance(
+          of: contentView,
+          fromScale: 0.955,
+          fromOffset: CGPoint(x: 0, y: 10),
+          fromOpacity: 0.2,
+          stiffness: ExplorerMotion.Spring.sheet.stiffness,
+          damping: ExplorerMotion.Spring.sheet.damping,
+          maxDuration: 0.19,
+          key: "explorer.transfer.open"
+        )
+      }
     }
   }
   @objc private func cancelTransfer() {
@@ -51,7 +64,17 @@ final class NativeTransferPanel: NSObject, NSWindowDelegate {
     if phase == .preparing { setPhase(.copying) }
     if phase != .copying { renderStatistics(); return }
     label.stringValue = value.mode == .serverSide ? NL("服务端复制：{0}", value.source.lastPathComponent) : value.source.lastPathComponent; label.toolTip = value.source.path
-    progress.stopAnimation(nil); progress.isIndeterminate = false; progress.maxValue = Double(max(1, value.totalBytes)); progress.doubleValue = Double(value.completedBytes)
+    progress.stopAnimation(nil); progress.isIndeterminate = false; progress.maxValue = Double(max(1, value.totalBytes))
+    let nextValue = Double(value.completedBytes)
+    if ExplorerMotion.isEnabled && window.isVisible && nextValue > progress.doubleValue {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.095
+        context.timingFunction = ExplorerMotion.smoothOutCurve
+        progress.animator().doubleValue = nextValue
+      }
+    } else {
+      progress.doubleValue = nextValue
+    }
     renderStatistics()
   }
   func setPhase(_ value: FileTransferPhase) {

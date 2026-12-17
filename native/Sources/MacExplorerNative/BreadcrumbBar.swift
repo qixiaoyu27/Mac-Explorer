@@ -73,6 +73,7 @@ final class BreadcrumbBar: NSView {
   private var currentContainsSubFolders = true
   private var hiddenCount = 0
   private var dropDown: Task<Void, Never>?
+  private var animateLastCrumb = false
 
   override var isFlipped: Bool { true }
   override init(frame: NSRect) {
@@ -110,9 +111,11 @@ final class BreadcrumbBar: NSView {
       path = [BreadcrumbBarItemVM(Folder: location, title: state.title ?? location.absoluteString)]
     }
     guard path != items else { return }
+    let drilledDeeper = !items.isEmpty && path.count > items.count && path.first?.Folder == items.first?.Folder
     CancelDropDownRequest()
     currentContainsSubFolders = items.last?.Folder == path.last?.Folder ? currentContainsSubFolders : true
     items = path
+    animateLastCrumb = drilledDeeper
     _RebuildToolbar()
   }
 
@@ -185,6 +188,21 @@ final class BreadcrumbBar: NSView {
       button.frame = NSRect(x: x, y: 2, width: widths[index], height: height)
       button.needsLayout = true
       x += widths[index]
+    }
+    if animateLastCrumb, let last = buttons.last, !last.isHidden {
+      animateLastCrumb = false
+      ExplorerMotion.animateEntrance(
+        of: last,
+        fromScale: 0.97,
+        fromOffset: CGPoint(x: -7, y: 0),
+        fromOpacity: 0.15,
+        stiffness: ExplorerMotion.Spring.crisp.stiffness,
+        damping: ExplorerMotion.Spring.crisp.damping,
+        maxDuration: 0.16,
+        key: "explorer.crumb"
+      )
+    } else {
+      animateLastCrumb = false
     }
   }
 
