@@ -1,5 +1,56 @@
 import AppKit
 import ExplorerCore
+import UniformTypeIdentifiers
+
+final class NativeZIPSettingsView: SurfaceView {
+  let preferredHeight: CGFloat = 62
+  private let change = EDButton(title: NL("设为默认压缩文件解压工具"), style: .secondary)
+  private let status = label("", size: 12)
+  private var changing = false
+
+  init() {
+    super.init(frame: .zero); color = .clear
+    [change, status].forEach(addSubview)
+    change.onPress = { [weak self] in self?.changeDefault() }
+    refresh()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  private var isDefault: Bool {
+    guard let identifier = Bundle.main.bundleIdentifier,
+          let url = NSWorkspace.shared.urlForApplication(toOpen: .zip) else { return false }
+    return Bundle(url: url)?.bundleIdentifier == identifier
+  }
+  private func refresh(error: String? = nil) {
+    let enabled = isDefault
+    change.title = enabled ? NL("改用归档实用工具") : NL("设为默认压缩文件解压工具")
+    change.isEnabled = !changing
+    status.stringValue = error ?? (enabled ? NL("Mac Explorer 是默认压缩文件解压工具") : "")
+    status.toolTip = status.stringValue
+  }
+  private func changeDefault() {
+    guard !changing else { return }
+    let workspace = NSWorkspace.shared
+    let target: URL
+    if isDefault {
+      guard let utility = workspace.urlForApplication(withBundleIdentifier: "com.apple.archiveutility") else {
+        refresh(error: NL("找不到归档实用工具")); return
+      }
+      target = utility
+    } else { target = Bundle.main.bundleURL }
+    changing = true; refresh()
+    workspace.setDefaultApplication(at: target, toOpen: .zip) { [weak self] error in
+      DispatchQueue.main.async {
+        self?.changing = false
+        self?.refresh(error: error?.localizedDescription)
+      }
+    }
+  }
+  override func layout() {
+    super.layout()
+    change.frame = NSRect(x: 0, y: 0, width: min(bounds.width, 248), height: 34)
+    status.frame = NSRect(x: 0, y: 36, width: bounds.width, height: 24)
+  }
+}
 
 final class NativeSystemSettingsView: SurfaceView {
   var preferredHeight: CGFloat { status.stringValue.isEmpty ? 28 : 58 }

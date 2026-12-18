@@ -171,6 +171,35 @@ enum NativeExternalOpenChecks {
     reopenedWindow.close()
     reopened.application(NSApp, open: [])
     try check(reopened.browserWindows.isEmpty && presented.count == 1, "An empty open request does not recreate the closed window")
+
+    let fixture = root.appendingPathComponent("archive member.txt")
+    let contents = Data("archived fixture".utf8)
+    try contents.write(to: fixture)
+    let archive = try NativeArchives.compress([fixture])
+    let originalArchive = try Data(contentsOf: archive)
+    let extracted = root.appendingPathComponent(NativeArchives.folderName(archive))
+    reopened.application(NSApp, open: [archive])
+    guard let archiveBrowser = reopened.browser else { throw NativeSmoke.Failure(description: "Archive open did not create a browser window") }
+    func waitForExtraction() async throws {
+      let deadline = Date().addingTimeInterval(8)
+      while archiveBrowser.busy {
+        guard Date() < deadline else { throw NativeSmoke.Failure(description: "External extraction timed out") }
+        try await Task.sleep(nanoseconds: 20_000_000)
+      }
+      try await loaded(root, in: archiveBrowser)
+    }
+    try await waitForExtraction()
+    let member = extracted.appendingPathComponent(fixture.lastPathComponent)
+    try check(try Data(contentsOf: member) == contents && Data(contentsOf: archive) == originalArchive, "An external ZIP request extracts the archive and preserves its source")
+    try check(archiveBrowser.selectedPaths == [extracted.path] && visible(extracted, in: archiveBrowser), "External ZIP open selects and reveals the extracted folder")
+    let replacement = Data("existing extracted content".utf8)
+    try replacement.write(to: member)
+    reopened.application(NSApp, open: [archive]); try await waitForExtraction()
+    try check(try Data(contentsOf: member) == replacement && Data(contentsOf: archive) == originalArchive, "An external ZIP request preserves an existing extraction and its source on collision")
+    let zipDirectory = root.appendingPathComponent("folder.zip", isDirectory: true)
+    try fm.createDirectory(at: zipDirectory, withIntermediateDirectories: false)
+    reopened.application(NSApp, open: [zipDirectory]); try await loaded(zipDirectory, in: archiveBrowser)
+    try check(!archiveBrowser.busy && archiveBrowser.selectedPaths.isEmpty, "A directory with a ZIP suffix still opens as a directory")
     return checks
   }
 }

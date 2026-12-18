@@ -1279,6 +1279,9 @@ final class EDSettingsBody: EDView {
       favorites.content.addSubview(extra); favorites.arrange = { extra.frame = $0 }
       extra.onHeightChange = { [weak self] in self?.content.needsLayout = true }
       content.flow.add(favorites) { _ in extra.preferredHeight + 26 }
+      let zipGroup = EDGroup(NL("压缩文件")), zip = NativeZIPSettingsView()
+      zipGroup.content.addSubview(zip); zipGroup.arrange = { zip.frame = $0 }
+      content.flow.add(zipGroup) { _ in zip.preferredHeight + 26 }
       if let integration = browser.systemIntegration {
         let desktopGroup = EDGroup(NL("桌面（实验）")), desktop = NativeDesktopSettingsView(desktop: integration.desktop)
         desktopGroup.content.addSubview(desktop); desktopGroup.arrange = { desktop.frame = $0 }
