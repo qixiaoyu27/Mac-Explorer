@@ -63,6 +63,11 @@ info = {
         "CFBundleTypeRole": "Viewer",
         "LSHandlerRank": "Alternate",
         "LSItemContentTypes": ["public.data", "public.folder", "public.volume", "public.text", "public.image", "public.audio", "public.movie", "public.archive", "com.adobe.pdf", "com.apple.package", "com.microsoft.windows-executable"],
+    }, {
+        "CFBundleTypeName": "ZIP Archive",
+        "CFBundleTypeRole": "Viewer",
+        "LSHandlerRank": "Alternate",
+        "LSItemContentTypes": ["public.zip-archive", "com.pkware.zip-archive"],
     }],
     "NSLocalNetworkUsageDescription": "查找附近设备并连接局域网共享电脑和文件服务器。",
     "NSBonjourServices": ["_smb._tcp"],

@@ -2940,6 +2940,30 @@ struct ExternalOpenGroup {
 }
 
 extension BrowserController {
+  static func isExternalArchive(_ url: URL) -> Bool {
+    NativeArchives.isArchive(url) && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+  }
+  func extractExternalArchives(_ archives: [URL]) {
+    let origin = tabs[activeTab].id, originDirectory = directory
+    runAsyncOperation(selectResults: false, completion: { [weak self] result in
+      guard let self, self.tabs[self.activeTab].id == origin, self.directory == originDirectory,
+            let first = result.succeeded.first else { return }
+      let parent = first.deletingLastPathComponent()
+      self.openExternal(ExternalOpenGroup(directory: parent, selection: result.succeeded.filter { $0.deletingLastPathComponent() == parent }))
+    }) {
+      await Task.detached(priority: .userInitiated) {
+        var succeeded: [URL] = [], errors: [String] = [], changes: [FileActionChange] = []
+        for archive in archives {
+          do {
+            let result = try NativeArchives.extract(archive, to: archive.deletingLastPathComponent(), namedFolder: true)
+            succeeded += result.succeeded; errors += result.errors; changes += result.changes
+          } catch { errors.append("\(archive.lastPathComponent)：\(error.localizedDescription)") }
+        }
+        return FileActionResult(succeeded: succeeded, errors: errors, changes: changes)
+      }.value
+    }
+  }
+
   // Files sharing a folder stay together in one tab; a folder opens on its own.
   // Packages such as .app bundles behave as files: reveals must not enter them.
   static func externalGroups(_ urls: [URL]) -> (groups: [ExternalOpenGroup], unavailable: Int) {

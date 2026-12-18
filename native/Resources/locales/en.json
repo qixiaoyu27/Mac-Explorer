@@ -1,4 +1,8 @@
 {
+  "设为默认压缩文件解压工具": "Set as default archive extractor",
+  "改用归档实用工具": "Use Archive Utility",
+  "Mac Explorer 是默认压缩文件解压工具": "Mac Explorer is the default archive extractor",
+  "找不到归档实用工具": "Archive Utility could not be found",
   "添加日期": "Date added",
   "文件夹优先": "Folders first",
   "字节": "bytes",

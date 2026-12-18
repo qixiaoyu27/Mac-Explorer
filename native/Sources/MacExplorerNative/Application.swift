@@ -254,7 +254,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
   }
   private func openExternal(_ urls: [URL]) {
     let (groups, unavailable) = BrowserController.externalGroups(urls)
-    if let owner = externalWindow() {
+    let archives = groups.flatMap(\.selection).filter(BrowserController.isExternalArchive)
+    if let owner = externalWindow(requiresIdle: !archives.isEmpty) {
       if owner !== window { activate(owner) }
       if let first = groups.first { browser.openExternal(first, preferNewTab: browser.opensExternalInNewTab) }
     } else if let first = groups.first {
@@ -265,10 +266,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     for group in groups.dropFirst() { browser.openExternalTab(group) }
     if unavailable > 0 { browser.reportUnavailableExternalItems() }
     summon()
+    if !archives.isEmpty { browser.extractExternalArchives(archives) }
   }
   // A window on another Space or behind a dialog would hide the result, so it stays untouched.
-  private func externalWindow() -> NSWindow? {
-    let usable = { (owner: NSWindow) in owner.isOnActiveSpace && owner.attachedSheet == nil && !ExplorerDialogs.isPresenting(in: owner) }
+  private func externalWindow(requiresIdle: Bool) -> NSWindow? {
+    let usable = { (owner: NSWindow) in
+      owner.isOnActiveSpace && owner.attachedSheet == nil && !ExplorerDialogs.isPresenting(in: owner)
+        && (!requiresIdle || (owner.contentViewController as? BrowserController)?.busy != true)
+    }
     if let current = window, usable(current) { return current }
     return browserWindows.last(where: usable)
   }
