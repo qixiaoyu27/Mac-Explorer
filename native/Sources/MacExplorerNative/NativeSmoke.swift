@@ -350,21 +350,29 @@ enum NativeSmoke {
       try await until { modalWindows(window).count == 2 }
       try capture(window, at: output.appendingPathComponent("native-settings.png"))
       for modal in modalWindows(window) { modal.contentView?.layoutSubtreeIfNeeded() }
-      guard let light = dialogButtons(window).first(where: { $0.title == "浅色" }),
-            let scroll = light.enclosingScrollView, let document = scroll.documentView,
+      guard let startup = dialogButtons(window).first(where: { $0.accessibilityLabel() == "默认打开" }),
+            let scroll = startup.enclosingScrollView, let document = scroll.documentView,
             scroll.contentView.bounds.minY == 0,
-            light.convert(light.bounds, to: document).minY >= 20,
-            light.visibleRect.contains(light.bounds)
-      else { throw Failure(description: "Settings must open at the top with the appearance controls fully visible: \(dialogButtons(window).filter { $0.title == "浅色" }.map { "frame=\($0.frame), visible=\($0.visibleRect), scroll=\(String(describing: $0.enclosingScrollView?.contentView.bounds))" })") }
+            startup.convert(startup.bounds, to: document).minY >= 20,
+            startup.visibleRect.contains(startup.bounds)
+      else { throw Failure(description: "Settings must open at the top with the startup controls fully visible") }
       let settingsWindows = modalWindows(window)
       let appearances = settingsWindows.map(\.appearance)
       settingsWindows.forEach { $0.appearance = NSAppearance(named: .darkAqua) }
       try capture(window, at: output.appendingPathComponent("native-settings-dark.png"))
       for (modal, appearance) in zip(settingsWindows, appearances) { modal.appearance = appearance }
 
-      for (title, file) in [("自定义工具栏", "native-settings-toolbar.png"), ("键盘快捷键", "native-settings-shortcuts.png"), ("关于", "native-settings-about.png")] {
+      for (title, file) in [("外观", "native-settings-appearance.png"), ("工具栏", "native-settings-toolbar.png"), ("快捷键", "native-settings-shortcuts.png"), ("系统与网络", "native-settings-system.png"), ("关于", "native-settings-about.png")] {
         guard let button = dialogButtons(window).first(where: { $0.title == title }) else { throw Failure(description: "Missing settings tab: \(title)") }
         button.performClick(nil); try await Task.sleep(nanoseconds: 100_000_000)
+        if title == "外观" {
+          guard let light = dialogButtons(window).first(where: { $0.title == "浅色" }),
+                let appearanceScroll = light.enclosingScrollView, let appearanceDocument = appearanceScroll.documentView,
+                appearanceScroll.contentView.bounds.minY == 0,
+                light.convert(light.bounds, to: appearanceDocument).minY >= 20,
+                light.visibleRect.contains(light.bounds)
+          else { throw Failure(description: "Appearance tab must open at the top with the appearance controls fully visible") }
+        }
         if title == "关于" {
           let text = dialogText(window).joined(separator: "\n")
           guard text.contains("尚未检查更新"), text.contains("AGPL-3.0-only"), !text.contains("当前版本："),
@@ -373,7 +381,7 @@ enum NativeSmoke {
         }
         try capture(window, at: output.appendingPathComponent(file))
       }
-      try write(["passed": true, "checks": ["Settings opens at the top with fully visible appearance controls", "Light and dark settings screenshots captured", "All four settings tabs render"]], to: output.appendingPathComponent("settings-report.json"))
+      try write(["passed": true, "checks": ["Settings opens at the top with fully visible startup and appearance controls", "Light and dark settings screenshots captured", "All six settings tabs render"]], to: output.appendingPathComponent("settings-report.json"))
       try dismissDialog(window)
       browser.setView(.details)
       browser.executeAction("new-folder")

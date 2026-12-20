@@ -1,4 +1,12 @@
 {
+  "工具栏": "Toolbar",
+  "快捷键": "Shortcuts",
+  "系统与网络": "System & Network",
+  "界面显示": "Display",
+  "网络与 SMB": "Network & SMB",
+  "启用动画效果": "Enable animations",
+  "关闭后跳过应用内过渡动画和淡入淡出，不影响系统和其他应用。": "When off, skips in-app transitions and fades without changing macOS or other apps.",
+  "动画效果说明": "Animation settings help",
   "添加日期": "Date added",
   "文件夹优先": "Folders first",
   "字节": "bytes",

@@ -62,6 +62,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
       defaults = .standard
     }
     ExplorerTypography.configure(defaults)
+    ExplorerMotion.configure(defaults)
     sessionDefaults = defaults
     NativeLanguage.load(from: Bundle.main.resourceURL!.appendingPathComponent("locales"))
     NativeLanguage.mode = smoke != nil || comparison != nil ? "zh-CN" : defaults.string(forKey: "language") ?? "system"

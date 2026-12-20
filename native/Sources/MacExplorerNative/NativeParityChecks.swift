@@ -114,7 +114,7 @@ enum NativeParityChecks {
     try await Task.sleep(nanoseconds: 100_000_000)
     defer { try? button("关闭").performClick(nil) }
     try expect(!views().contains { $0 is NativeWakeSettingsView }, "Wake shortcut is absent from General settings")
-    try button("键盘快捷键").performClick(nil)
+    try button("快捷键").performClick(nil)
     try await Task.sleep(nanoseconds: 100_000_000)
     guard let wake = views().first(where: { $0 is NativeWakeSettingsView }), let recorder = descendants(wake).compactMap({ $0 as? EDShortcutRecorder }).first, let integration = source.systemIntegration else { throw NativeSmoke.Failure(description: "Wake shortcut appears in Keyboard shortcuts") }
     let original = integration.wakeShortcut

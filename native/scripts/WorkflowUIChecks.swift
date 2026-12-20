@@ -18,11 +18,12 @@ enum NativeWorkflowChecks {
     let suite = "local.macexplorer.workflow." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
     defaults.set(false, forKey: "versionControl")
     ExplorerTypography.configure(defaults)
+    ExplorerMotion.configure(defaults)
     let browser = BrowserController(initial: root, defaults: defaults); browser.home = root
     browser.filePasteboard = NSPasteboard(name: .init(suite))
     let window = WorkflowPointerWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 740), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentViewController = browser; browser.reload()
-    defer { browser.stopObserving(); browser.filePasteboard.releaseGlobally(); window.close(); defaults.removePersistentDomain(forName: suite); ExplorerTypography.baseSize = 13; try? fm.removeItem(at: root) }
+    defer { browser.stopObserving(); browser.filePasteboard.releaseGlobally(); window.close(); defaults.removePersistentDomain(forName: suite); ExplorerTypography.baseSize = 13; ExplorerMotion.animationsEnabled = true; try? fm.removeItem(at: root) }
     var checks: [String] = []
     func check(_ value: Bool, _ text: String) throws { guard value else { throw NativeSmoke.Failure(description: text) }; checks.append(text); print("PASS workflow: " + text) }
     func until(_ condition: () -> Bool) async throws {
@@ -402,10 +403,78 @@ enum NativeWorkflowChecks {
       try check(cell.nameLabel.font == NSFont.systemFont(ofSize: CGFloat(size)) && ExplorerTypography.font(weight: .regular) == NSFont.systemFont(ofSize: CGFloat(size)), "\(size) pt: file labels use the standard system font weight")
       browser.setView(.icons, size: 64); browser.collection.layoutSubtreeIfNeeded()
       let settings = EDSettingsBody(theme: "light", toolbar: [], shortcutRows: [], onTheme: { _ in }, onToolbar: nil, onShortcut: nil, shortcutDefaults: [:], folderDefaults: [:], onFolderDefaults: nil, onResetFolders: nil)
-      settings.browser = browser; settings.openTab(0); settings.frame = NSRect(x: 0, y: 0, width: 850, height: 600); settings.layoutSubtreeIfNeeded()
-      let controls = descendants(settings).compactMap { $0 as? NSButton }
-      try check(controls.contains { $0.accessibilityLabel() == NL("默认打开") } && controls.contains { $0.accessibilityLabel() == NL("界面文字") } && !controls.contains { $0.title == NL("日常精简") }, "\(size) pt: settings retain startup and font controls without a profile mode")
+      settings.browser = browser; settings.openTab(EDSettingsBody.Tab.general.rawValue); settings.frame = NSRect(x: 0, y: 0, width: 850, height: 600); settings.layoutSubtreeIfNeeded()
+      let generalControls = descendants(settings).compactMap { $0 as? NSButton }
+      try check(settings.tabs.map(\.title) == [NL("常规"), NL("外观"), NL("工具栏"), NL("快捷键"), NL("系统与网络"), NL("关于")] && generalControls.contains { $0.accessibilityLabel() == NL("默认打开") } && generalControls.contains { $0.accessibilityLabel() == NL("界面语言") } && generalControls.contains { $0.accessibilityLabel() == NL("搜索模式") } && !generalControls.contains { $0.title == NL("日常精简") }, "\(size) pt: General settings retain startup, language and search controls across six tabs")
+      settings.openTab(EDSettingsBody.Tab.appearance.rawValue); settings.layoutSubtreeIfNeeded()
+      let appearanceControls = descendants(settings).compactMap { $0 as? NSButton }
+      try check(appearanceControls.contains { $0.title == NL("浅色") } && appearanceControls.contains { $0.accessibilityLabel() == NL("界面文字") } && appearanceControls.contains { $0.title == NL("使用 Windows 紧凑间距") } && appearanceControls.contains { $0.title == NL("启用动画效果") }, "\(size) pt: Appearance settings group theme, font, density and animation controls")
       if size == 24, let bitmap = settings.bitmapImageRepForCachingDisplay(in: settings.bounds) { settings.cacheDisplay(in: settings.bounds, to: bitmap); try bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("workflow-settings-24pt.png")) }
+    }
+    do {
+      try check(ExplorerMotion.isEnabled(in: defaults) && ExplorerMotion.animationsEnabled && ExplorerMotion.allowsFade && ExplorerMotion.isEnabled == !ExplorerMotion.reduceMotion, "In-app animations default to enabled and track macOS Reduce Motion only for spatial motion")
+      let motionHost = NSView(frame: NSRect(x: 0, y: 0, width: 850, height: 600))
+      let motionSettings = EDSettingsBody(theme: "light", toolbar: [], shortcutRows: [], onTheme: { _ in }, onToolbar: nil, onShortcut: nil, shortcutDefaults: [:], folderDefaults: [:], onFolderDefaults: nil, onResetFolders: nil)
+      motionSettings.browser = browser; motionSettings.openTab(EDSettingsBody.Tab.appearance.rawValue); motionSettings.frame = motionHost.bounds
+      motionHost.addSubview(motionSettings)
+      let motionWindow = NSWindow(contentRect: motionHost.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+      motionWindow.isReleasedWhenClosed = false; motionWindow.contentView = motionHost
+      defer { motionWindow.close(); ExplorerMotion.setEnabled(true, in: defaults) }
+      motionSettings.layoutSubtreeIfNeeded()
+      motionSettings.openTab(EDSettingsBody.Tab.system.rawValue); motionSettings.layoutSubtreeIfNeeded()
+      let systemControls = descendants(motionSettings).compactMap { $0 as? NSButton }
+      try check(systemControls.contains { $0.title == NL("启动时自动重连已连接过的 SMB 服务器") } && systemControls.contains { $0.title == NL("启用同服务器跨共享传输优化") } && systemControls.contains { $0.accessibilityLabel() == NL("终端应用") } && systemControls.contains { $0.title == NL("启用 Git / SVN 状态角标和右键菜单") }, "System & Network settings group SMB, terminal and version control controls")
+      motionSettings.tabs[EDSettingsBody.Tab.system.rawValue].onNavigate?(124)
+      try check(motionSettings.tabs[EDSettingsBody.Tab.about.rawValue].checked, "Right-arrow tab navigation wraps cleanly through all six settings tabs")
+      motionSettings.tabs[EDSettingsBody.Tab.about.rawValue].onNavigate?(115)
+      try check(motionSettings.tabs[EDSettingsBody.Tab.general.rawValue].checked, "Home key jumps to the first settings tab")
+      motionSettings.tabs[EDSettingsBody.Tab.general.rawValue].onNavigate?(119)
+      try check(motionSettings.tabs[EDSettingsBody.Tab.about.rawValue].checked, "End key jumps to the last settings tab")
+      motionSettings.openTab(EDSettingsBody.Tab.appearance.rawValue); motionSettings.layoutSubtreeIfNeeded()
+      guard let animationToggle = descendants(motionSettings).compactMap({ $0 as? EDButton }).first(where: { $0.title == NL("启用动画效果") }) else {
+        throw NativeSmoke.Failure(description: "Missing animation toggle in Appearance settings")
+      }
+      try check(animationToggle.checked, "Appearance settings animation toggle starts checked")
+      let probe = NSView(frame: NSRect(x: 10, y: 10, width: 120, height: 40))
+      probe.wantsLayer = true
+      motionHost.addSubview(probe)
+      guard let probeLayer = probe.layer else { throw NativeSmoke.Failure(description: "Missing probe layer") }
+      probeLayer.opacity = 0
+      ExplorerMotion.animateEntrance(of: probe, key: "test.entrance")
+      ExplorerMotion.animateOpacityReveal(of: probe, duration: 0.12, reducedDuration: 0.07, key: "test.reveal")
+      ExplorerMotion.animateOpacity(probeLayer, to: 1, animated: true)
+      try check(!(probeLayer.animationKeys() ?? []).isEmpty, "Enabled animations attach transition/fade animations")
+      if ExplorerMotion.isEnabled {
+        ExplorerMotion.animatePress(of: probe, pressed: true)
+      }
+      animationToggle.onPress?()
+      try check(!animationToggle.checked && defaults.object(forKey: ExplorerMotion.preferenceKey) as? Bool == false && !ExplorerMotion.animationsEnabled && !ExplorerMotion.allowsFade && !ExplorerMotion.isEnabled, "Toggling off animations persists preference and disables spatial motion and fades immediately")
+      probeLayer.removeAllAnimations()
+      ExplorerMotion.animatePress(of: probe, pressed: false)
+      try check(CATransform3DEqualToTransform(probeLayer.transform, CATransform3DIdentity) && (probeLayer.animationKeys() ?? []).isEmpty, "Disabling animations resets press transform cleanly without animation")
+      probeLayer.opacity = 0
+      ExplorerMotion.animateEntrance(of: probe, key: "test.entrance")
+      ExplorerMotion.animateOpacityReveal(of: probe, duration: 0.12, reducedDuration: 0.07, key: "test.reveal")
+      ExplorerMotion.animateFLIP(view: probe, dx: 24, dy: 12, key: "test.flip")
+      ExplorerMotion.animateNudge(of: probe, dx: -3, dy: 0)
+      ExplorerMotion.animateSpin(of: probe)
+      ExplorerMotion.animateOpacity(probeLayer, to: 1, animated: true)
+      let targetFrame = CGRect(x: 40, y: 30, width: 160, height: 48)
+      ExplorerMotion.springLayerFrame(probeLayer, to: targetFrame, animated: true, stretchHeight: 6)
+      let targetColor = NSColor.systemBlue.cgColor
+      ExplorerMotion.animateBackgroundColor(probeLayer, to: targetColor, animated: true)
+      try check(probeLayer.opacity == 1 && probeLayer.bounds.size == targetFrame.size && probeLayer.position == CGPoint(x: targetFrame.midX, y: targetFrame.midY) && probeLayer.backgroundColor == targetColor && (probeLayer.animationKeys() ?? []).isEmpty, "Disabled animations jump directly to final state with zero transition or fade animations")
+      motionSettings.openTab(EDSettingsBody.Tab.toolbar.rawValue); motionSettings.layoutSubtreeIfNeeded()
+      let settingsContentAnimations = descendants(motionSettings).compactMap { $0.layer?.animationKeys() }.flatMap { $0 }
+      try check(!settingsContentAnimations.contains { $0.hasPrefix("explorer.settings.tab") }, "Switching settings tabs skips entrance and fade animations when disabled")
+      let reopenedSettings = EDSettingsBody(theme: "light", toolbar: [], shortcutRows: [], onTheme: { _ in }, onToolbar: nil, onShortcut: nil, shortcutDefaults: [:], folderDefaults: [:], onFolderDefaults: nil, onResetFolders: nil)
+      reopenedSettings.browser = browser; reopenedSettings.openTab(EDSettingsBody.Tab.appearance.rawValue); reopenedSettings.frame = motionHost.bounds; reopenedSettings.layoutSubtreeIfNeeded()
+      let reopenedToggle = descendants(reopenedSettings).compactMap { $0 as? EDButton }.first { $0.title == NL("启用动画效果") }
+      try check(reopenedToggle?.checked == false, "Reopened settings reflect persisted disabled animation preference")
+      defaults.set(true, forKey: ExplorerMotion.preferenceKey)
+      NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
+      try await until { ExplorerMotion.animationsEnabled }
+      try check(ExplorerMotion.animationsEnabled && ExplorerMotion.allowsFade, "UserDefaults change notification synchronizes animation preference")
     }
     // UNC address bar routing: skip local completion, reject malformed UNC, and navigate/remember normalized SMB share.
     try check(NativeAddressPath.prefix("\\\\192.168.1.10\\share/") == nil, "UNC addresses skip local folder autocomplete")

@@ -4,9 +4,25 @@ import QuartzCore
 /// Centralized Apple Fluid Spring (ProMotion Snappy) motion engine for Mac Explorer.
 /// Physics baseline: stiffness = 700, damping = 42.5, mass = 1.0 (zeta ≈ 0.80, t95 ≈ 105ms).
 /// All spatial motion is strictly GPU-composited via CALayer transforms/positions without
-/// mutating anchorPoint or AppKit frame/layout invariants, and gracefully degrades under
-/// macOS Reduce Motion.
+/// mutating anchorPoint or AppKit frame/layout invariants, degrades under macOS Reduce Motion,
+/// and can be completely disabled (including fades) independently via the in-app preference.
 enum ExplorerMotion {
+  static let preferenceKey = "animationsEnabled"
+  static var animationsEnabled = true
+
+  static func isEnabled(in defaults: UserDefaults) -> Bool {
+    defaults.object(forKey: preferenceKey) as? Bool ?? true
+  }
+
+  static func configure(_ defaults: UserDefaults) {
+    animationsEnabled = isEnabled(in: defaults)
+  }
+
+  static func setEnabled(_ enabled: Bool, in defaults: UserDefaults) {
+    defaults.set(enabled, forKey: preferenceKey)
+    animationsEnabled = enabled
+  }
+
   enum Spring {
     /// Primary ProMotion Snappy spring: high initial punch, ~1.5% micro-settle, zero sluggish tail.
     static let snappy = (stiffness: CGFloat(700), damping: CGFloat(42.5), mass: CGFloat(1.0))
@@ -24,8 +40,13 @@ enum ExplorerMotion {
     NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
   }
 
+  /// Whether brief opacity fades are permitted (disabled completely when the in-app toggle is off).
+  static var allowsFade: Bool {
+    animationsEnabled
+  }
+
   static var isEnabled: Bool {
-    !reduceMotion
+    animationsEnabled && !reduceMotion
   }
 
   static var smoothOutCurve: CAMediaTimingFunction {
@@ -77,7 +98,8 @@ enum ExplorerMotion {
   }
 
   /// Runs a crisp Apple Fluid Spring entrance (centered scale + offset + rapid opacity ramp).
-  /// Under Reduce Motion, performs only a gentle, brief opacity fade without spatial movement.
+  /// Under macOS Reduce Motion, performs only a gentle, brief opacity fade without spatial movement.
+  /// When the in-app animation setting is off, skips both transitions and opacity fades completely.
   static func animateEntrance(
     of view: NSView,
     anchorCenter: CGPoint? = nil,
@@ -89,6 +111,13 @@ enum ExplorerMotion {
     maxDuration: CFTimeInterval = 0.21,
     key: String = "explorer.entrance"
   ) {
+    guard allowsFade else {
+      if let layer = view.layer {
+        layer.removeAnimation(forKey: key)
+        layer.removeAnimation(forKey: "\(key).opacity")
+      }
+      return
+    }
     guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
           let layer = ensureLayer(view) else { return }
 
@@ -127,6 +156,28 @@ enum ExplorerMotion {
     }
   }
 
+  /// Runs a brief opacity fade-in from `fromOpacity` to `1` on `view` unless app animations are off.
+  static func animateOpacityReveal(
+    of view: NSView,
+    from fromOpacity: Float = 0,
+    duration: CFTimeInterval,
+    reducedDuration: CFTimeInterval,
+    key: String
+  ) {
+    guard allowsFade else {
+      view.layer?.removeAnimation(forKey: key)
+      return
+    }
+    guard let layer = ensureLayer(view) else { return }
+    layer.removeAnimation(forKey: key)
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = fromOpacity
+    fade.toValue = Float(1)
+    fade.duration = reduceMotion ? reducedDuration : duration
+    fade.timingFunction = smoothOutCurve
+    layer.add(fade, forKey: key)
+  }
+
   /// Translates a layer smoothly from a prior FLIP delta `(dx, dy)` back to `(0, 0)` with spring physics.
   static func animateFLIP(
     view: NSView,
@@ -138,7 +189,11 @@ enum ExplorerMotion {
     maxDuration: CFTimeInterval = 0.225,
     key: String = "explorer.flip"
   ) {
-    guard isEnabled, abs(dx) > 0.5 || abs(dy) > 0.5,
+    guard isEnabled else {
+      view.layer?.removeAnimation(forKey: key)
+      return
+    }
+    guard abs(dx) > 0.5 || abs(dy) > 0.5,
           view.window != nil, let layer = ensureLayer(view) else { return }
 
     // Account for any active in-flight FLIP transform so rapid re-sorts/toggles stay interruptible.
@@ -222,7 +277,17 @@ enum ExplorerMotion {
 
   /// Tactile press compression and spring release for interactive buttons.
   static func animatePress(of view: NSView, pressed: Bool) {
-    guard isEnabled, view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
+    guard isEnabled else {
+      if let layer = view.layer {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = CATransform3DIdentity
+        layer.removeAnimation(forKey: "explorer.press")
+        CATransaction.commit()
+      }
+      return
+    }
+    guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
           let layer = ensureLayer(view) else { return }
 
     let center = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
@@ -279,7 +344,7 @@ enum ExplorerMotion {
     CATransaction.setDisableActions(true)
     layer.opacity = opacity
     layer.removeAnimation(forKey: "explorer.opacity")
-    if animated && abs(previous - opacity) > 0.001 {
+    if animated && allowsFade && abs(previous - opacity) > 0.001 {
       let anim = CABasicAnimation(keyPath: "opacity")
       anim.fromValue = previous
       anim.toValue = opacity
@@ -292,8 +357,12 @@ enum ExplorerMotion {
 
   /// Subtle directional nudge for navigation buttons (Back, Forward, Up).
   static func animateNudge(of view: NSView, dx: CGFloat = 0, dy: CGFloat = 0) {
-    guard isEnabled, view.window != nil, let layer = ensureLayer(view) else { return }
     let key = "explorer.nudge"
+    guard isEnabled else {
+      view.layer?.removeAnimation(forKey: key)
+      return
+    }
+    guard view.window != nil, let layer = ensureLayer(view) else { return }
     layer.removeAnimation(forKey: key)
     let anim = CAKeyframeAnimation(keyPath: "transform")
     let peak = CATransform3DMakeTranslation(dx, dy, 0)
@@ -310,9 +379,13 @@ enum ExplorerMotion {
 
   /// Crisp 180-degree spin around view center for Refresh.
   static func animateSpin(of view: NSView) {
-    guard isEnabled, view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
-          let layer = ensureLayer(view) else { return }
     let key = "explorer.spin"
+    guard isEnabled else {
+      view.layer?.removeAnimation(forKey: key)
+      return
+    }
+    guard view.window != nil, view.bounds.width > 0, view.bounds.height > 0,
+          let layer = ensureLayer(view) else { return }
     layer.removeAnimation(forKey: key)
     let cx = layer.bounds.midX
     let cy = layer.bounds.midY

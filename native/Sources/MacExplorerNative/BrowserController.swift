@@ -333,7 +333,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func preferences() -> NSDictionary {
     var result: [String: Any] = [:]
-    for key in ["theme", "toolbar", "shortcuts", "showHidden", "compact", "checkboxes", "extensions", "navigationPane", Self.navigationWidthKey, "folderViews", "defaultFolderView", "versionControl", "typedPaths", "paneMode", ExplorerTypography.preferenceKey] { if let value = defaults.object(forKey: key) { result[key] = value } }
+    for key in ["theme", "toolbar", "shortcuts", "showHidden", "compact", "checkboxes", "extensions", "navigationPane", Self.navigationWidthKey, "folderViews", "defaultFolderView", "versionControl", "typedPaths", "paneMode", ExplorerTypography.preferenceKey, ExplorerMotion.preferenceKey] { if let value = defaults.object(forKey: key) { result[key] = value } }
     return result as NSDictionary
   }
   private func schedulePreferences() {
@@ -351,9 +351,19 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
           return
         }
       }
+      if current[ExplorerMotion.preferenceKey] as? Bool != self.preferenceSnapshot[ExplorerMotion.preferenceKey] as? Bool {
+        let previous = self.preferenceSnapshot.mutableCopy() as! NSMutableDictionary
+        previous[ExplorerMotion.preferenceKey] = current[ExplorerMotion.preferenceKey]
+        if previous == current {
+          self.preferenceSnapshot = current
+          ExplorerMotion.configure(self.defaults)
+          return
+        }
+      }
       let folderChanged = !NSDictionary(dictionary: self.preferenceSnapshot["folderViews"] as? [String: Any] ?? [:]).isEqual(to: current["folderViews"] as? [String: Any] ?? [:]) || !NSDictionary(dictionary: self.preferenceSnapshot["defaultFolderView"] as? [String: Any] ?? [:]).isEqual(to: current["defaultFolderView"] as? [String: Any] ?? [:])
       self.preferenceSnapshot = current
       self.refreshTypography()
+      ExplorerMotion.configure(self.defaults)
       self.shortcutOverrides = self.defaults.dictionary(forKey: "shortcuts") as? [String: String] ?? [:]
       if let saved = self.defaults.stringArray(forKey: "toolbar") { var seen = Set<String>(); self.toolbarOrder = saved.filter { self.commands[$0] != nil && seen.insert($0).inserted } }
       self.showHidden = self.defaults.bool(forKey: "showHidden"); self.compact = self.defaults.bool(forKey: "compact"); self.checkboxes = self.defaults.bool(forKey: "checkboxes")
@@ -2611,7 +2621,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   func executeAction(_ action: String) {
     switch action {
-    case "about": showSettings(initialTab: 3)
+    case "about": showSettings(initialTab: EDSettingsBody.Tab.about.rawValue)
     case "settings": showSettings()
     case "properties": showProperties()
     case "rename": renameSelected()

@@ -43,8 +43,8 @@ enum NativeTerminalChecks {
     defer { browser.stopObserving() }
     let settings = EDSettingsBody(theme: "light", toolbar: [], shortcutRows: [], onTheme: { _ in }, onToolbar: nil, onShortcut: nil, shortcutDefaults: [:], folderDefaults: [:], onFolderDefaults: nil, onResetFolders: nil)
     settings.browser = browser
-    settings.openTab(0)
-    let settingsSurface = SurfaceView(frame: NSRect(x: 0, y: 0, width: 560, height: 618))
+    settings.openTab(EDSettingsBody.Tab.system.rawValue)
+    let settingsSurface = SurfaceView(frame: NSRect(x: 0, y: 0, width: 600, height: 618))
     settingsSurface.appearance = NSAppearance(named: .aqua)
     settingsSurface.color = .white
     settingsSurface.addSubview(settings)
@@ -52,7 +52,7 @@ enum NativeTerminalChecks {
     settingsSurface.layoutSubtreeIfNeeded()
     func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     try check(descendants(settings).compactMap { $0 as? NSButton }.contains { $0.accessibilityLabel() == NL("终端应用") && $0.title == label },
-              "General settings displays the saved custom terminal")
+              "System & Network settings displays the saved custom terminal")
     if let bitmap = settingsSurface.bitmapImageRepForCachingDisplay(in: settingsSurface.bounds) {
       settingsSurface.cacheDisplay(in: settingsSurface.bounds, to: bitmap)
       try bitmap.representation(using: .png, properties: [:])?.write(to: output.appendingPathComponent("custom-terminal-settings-fixture.png"))
@@ -124,14 +124,18 @@ enum NativeTerminalChecks {
     func choice() throws -> NSButton {
       guard let button = controls().compactMap({ $0 as? NSButton }).first(where: { $0.accessibilityLabel() == "终端应用" }) else { throw NativeSmoke.Failure(description: "Terminal choice missing") }; return button
     }
-    browser.defaults.removeObject(forKey: key); browser.executeAction("settings")
-    try check(try choice().title == "自动选择", "General settings defaults to automatic terminal selection")
+    func openSystemTab() throws {
+      guard let tab = controls().compactMap({ $0 as? NSButton }).first(where: { $0.title == "系统与网络" }) else { throw NativeSmoke.Failure(description: "System & Network tab missing") }
+      tab.performClick(nil)
+    }
+    browser.defaults.removeObject(forKey: key); browser.executeAction("settings"); try openSystemTab()
+    try check(try choice().title == "自动选择", "System & Network settings defaults to automatic terminal selection")
     let button = try choice(); button.performClick(nil)
     guard let row = controls().first(where: { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == "Terminal" }),
       let event = NSEvent.mouseEvent(with: .leftMouseUp, location: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil), modifierFlags: [], timestamp: 0, windowNumber: row.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else { throw NativeSmoke.Failure(description: "Installed Terminal option missing") }
     row.mouseUp(with: event)
     try check(browser.defaults.string(forKey: key) == "com.apple.Terminal", "Selecting a terminal immediately saves the ME preference")
-    ExplorerDialogs.close(in: window); browser.executeAction("settings")
+    ExplorerDialogs.close(in: window); browser.executeAction("settings"); try openSystemTab()
     try check(try choice().title == "Terminal", "Reopening Settings retains the selected terminal")
     let content = try choice().window!.contentView!
     content.layoutSubtreeIfNeeded()

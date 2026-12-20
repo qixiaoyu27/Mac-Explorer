@@ -296,14 +296,8 @@ final class ExplorerMenu: NSObject {
         key: "explorer.menu.open"
       )
     }
-    if let shadowContent = shadowPanel.contentView, let shadowLayer = ExplorerMotion.ensureLayer(shadowContent) {
-      shadowLayer.removeAnimation(forKey: "explorer.menu.shadow")
-      let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = Float(0)
-      fade.toValue = Float(1)
-      fade.duration = ExplorerMotion.reduceMotion ? 0.06 : 0.11
-      fade.timingFunction = ExplorerMotion.smoothOutCurve
-      shadowLayer.add(fade, forKey: "explorer.menu.shadow")
+    if let shadowContent = shadowPanel.contentView {
+      ExplorerMotion.animateOpacityReveal(of: shadowContent, duration: 0.11, reducedDuration: 0.06, key: "explorer.menu.shadow")
     }
   }
 
@@ -483,7 +477,7 @@ private final class MenuItemFill: NSView {
       CATransaction.setDisableActions(true)
       layer.backgroundColor = next
       layer.removeAnimation(forKey: "backgroundColor")
-      if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      if animated && ExplorerMotion.isEnabled {
         let transition = CABasicAnimation(keyPath: "backgroundColor")
         transition.fromValue = previous
         transition.toValue = next

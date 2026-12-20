@@ -122,7 +122,7 @@ final class ExplorerScroller: NSScroller {
     CATransaction.setDisableActions(true)
     thumbLayer.opacity = opacity
     thumbLayer.removeAnimation(forKey: Self.fadeAnimationKey)
-    if animated && previous != opacity && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    if animated && previous != opacity && ExplorerMotion.isEnabled {
       let fade = CABasicAnimation(keyPath: "opacity")
       fade.fromValue = previous
       fade.toValue = opacity

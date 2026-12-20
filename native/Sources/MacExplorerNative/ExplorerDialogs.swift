@@ -167,7 +167,7 @@ enum ExplorerDialogs {
     initialTab: Int = 0
   ) {
     let body = EDSettingsBody(theme: theme, toolbar: toolbar, shortcutRows: shortcutRows, onTheme: onTheme, onToolbar: onToolbar, onShortcut: onShortcut, shortcutDefaults: shortcutDefaults, folderDefaults: folderDefaults, onFolderDefaults: onFolderDefaults, onResetFolders: onResetFolders)
-    let dialog = EDPresentation(parent: window, title: NL("设置"), size: NSSize(width: max(560, ExplorerTypography.baseSize * 32), height: 700), body: body, compact: true, draggable: true)
+    let dialog = EDPresentation(parent: window, title: NL("设置"), size: NSSize(width: EDSettingsBody.preferredWidth, height: 700), body: body, compact: true, draggable: true)
     dialog.surface.cancel.isHidden = true
     dialog.surface.primary.title = NL("关闭")
     dialog.onSubmit = { [weak dialog] in dialog?.close() }
@@ -176,7 +176,7 @@ enum ExplorerDialogs {
     }
     body.browser = browser
     body.openTab(initialTab)
-    dialog.present(focus: body.tabs[max(0, min(3, initialTab))])
+    dialog.present(focus: body.tabs[max(0, min(body.tabs.count - 1, initialTab))])
   }
 }
 
@@ -360,14 +360,8 @@ fileprivate final class EDPresentation {
     surface.layoutSubtreeIfNeeded()
     panel.recalculateKeyViewLoop()
     if let focus { panel.makeFirstResponder(focus) }
-    if let dimView = dim.contentView, let dimLayer = ExplorerMotion.ensureLayer(dimView) {
-      dimLayer.removeAnimation(forKey: "explorer.dialog.dim")
-      let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = Float(0)
-      fade.toValue = Float(1)
-      fade.duration = ExplorerMotion.reduceMotion ? 0.07 : 0.12
-      fade.timingFunction = ExplorerMotion.smoothOutCurve
-      dimLayer.add(fade, forKey: "explorer.dialog.dim")
+    if let dimView = dim.contentView {
+      ExplorerMotion.animateOpacityReveal(of: dimView, duration: 0.12, reducedDuration: 0.07, key: "explorer.dialog.dim")
     }
     ExplorerMotion.animateEntrance(
       of: surface,
@@ -383,7 +377,7 @@ fileprivate final class EDPresentation {
 
   fileprivate func refreshTypography(by delta: CGFloat) {
     ExplorerTypography.resizeControls(in: surface, by: delta)
-    if let settings = surface.settingsBody { settings.refreshTypography(); desiredSize.width = max(560, ExplorerTypography.baseSize * 32); position() }
+    if let settings = surface.settingsBody { settings.refreshTypography(); desiredSize.width = EDSettingsBody.preferredWidth; position() }
     surface.needsLayout = true; surface.layoutSubtreeIfNeeded()
   }
   fileprivate func applyAppearance(_ appearance: NSAppearance?) {
@@ -591,7 +585,9 @@ final class EDButton: NSButton {
   override var acceptsFirstResponder: Bool { isEnabled }
   override var mouseDownCanMoveWindow: Bool { false }
   override var intrinsicContentSize: NSSize {
-    NSSize(width: max(style == .tab ? 80 : 87, ceil((title as NSString).size(withAttributes: [.font: ExplorerTypography.font()]).width) + 36), height: 34)
+    let padding: CGFloat = style == .tab ? 28 : 36
+    let minimum: CGFloat = style == .tab ? 72 : 87
+    return NSSize(width: max(minimum, ceil((title as NSString).size(withAttributes: [.font: ExplorerTypography.font()]).width) + padding), height: 34)
   }
   @objc private func press() { if !readOnly { onPress?() } }
   override func updateTrackingAreas() {
@@ -1033,8 +1029,29 @@ private final class EDGroup: EDView {
 }
 
 final class EDSettingsBody: EDView {
+  enum Tab: Int, CaseIterable {
+    case general = 0
+    case appearance = 1
+    case toolbar = 2
+    case shortcuts = 3
+    case system = 4
+    case about = 5
+
+    var title: String {
+      switch self {
+      case .general: return NL("常规")
+      case .appearance: return NL("外观")
+      case .toolbar: return NL("工具栏")
+      case .shortcuts: return NL("快捷键")
+      case .system: return NL("系统与网络")
+      case .about: return NL("关于")
+      }
+    }
+  }
+
+  static var preferredWidth: CGFloat { max(600, ExplorerTypography.baseSize * 36) }
   weak var browser: BrowserController?
-  let tabs: [EDButton] = [NL("常规"), NL("自定义工具栏"), NL("键盘快捷键"), NL("关于")].map { EDButton(title: $0, style: .tab) }
+  let tabs: [EDButton] = Tab.allCases.map { EDButton(title: $0.title, style: .tab) }
   var didChangeTheme: ((String) -> Void)?
   private let content = EDScrollingBody()
   private var section = 0
@@ -1076,7 +1093,8 @@ final class EDSettingsBody: EDView {
       tab.onPress = { [weak self] in self?.select(index) }
       tab.onNavigate = { [weak self] key in
         guard let self else { return }
-        let next = key == 115 ? 0 : key == 119 ? 3 : (index + (key == 124 ? 1 : 3)) % 4
+        let count = self.tabs.count
+        let next = key == 115 ? 0 : key == 119 ? count - 1 : (index + (key == 124 ? 1 : count - 1)) % count
         self.select(next)
         self.window?.makeFirstResponder(self.tabs[next])
       }
@@ -1103,7 +1121,7 @@ final class EDSettingsBody: EDView {
       resetScroll = false
     }
   }
-  func openTab(_ index: Int) { select(max(0, min(3, index))) }
+  func openTab(_ index: Int) { select(max(0, min(tabs.count - 1, index))) }
   func refreshTypography() { select(section) }
   private func select(_ index: Int) {
     let previous = section
@@ -1115,11 +1133,13 @@ final class EDSettingsBody: EDView {
     content.flow.gap = 16
     shortcutError = nil
     shortcutSave = nil; shortcutReset = nil
-    switch index {
-    case 0: general()
-    case 1: toolbarContent()
-    case 2: shortcuts()
-    default: about()
+    switch Tab(rawValue: index) ?? .general {
+    case .general: general()
+    case .appearance: appearance()
+    case .toolbar: toolbarContent()
+    case .shortcuts: shortcuts()
+    case .system: systemAndNetwork()
+    case .about: about()
     }
     content.scroll.contentView.scroll(to: .zero)
     content.scroll.reflectScrolledClipView(content.scroll.contentView)
@@ -1141,49 +1161,12 @@ final class EDSettingsBody: EDView {
   }
   private func general() {
     content.flow.gap = 20
-    let group = EDGroup(NL("外观"))
-    let options = [("light", NL("浅色")), ("dark", NL("深色")), ("system", NL("跟随系统"))]
-    let buttons = options.map { mode, label -> EDButton in
-      let button = EDButton(title: label, style: .radio)
-      button.iconName = mode == "light" ? "sun" : mode == "dark" ? "moon" : "computer"; button.labelSize = 13
-      button.checked = mode == theme
-      group.content.addSubview(button)
-      button.onPress = { [weak self] in
-        guard let self else { return }
-        self.theme = mode
-        self.onTheme(mode)
-        self.didChangeTheme?(mode)
-        self.select(0)
-        self.window?.makeFirstResponder(self.tabs[0])
-      }
-      return button
-    }
-    let arrangeAppearance: (CGFloat) -> CGFloat = { width in
-      var x: CGFloat = 0, y: CGFloat = 0
-      for button in buttons {
-        let itemWidth = ceil((button.title as NSString).size(withAttributes: [.font: ExplorerTypography.font()]).width) + 46
-        if x > 0 && x + itemWidth > width { x = 0; y += ExplorerTypography.rowHeight + 6 }
-        button.frame = NSRect(x: x, y: y, width: min(width, itemWidth), height: ExplorerTypography.rowHeight)
-        x += itemWidth + 18
-      }
-      return y + ExplorerTypography.rowHeight
-    }
-    group.arrange = { _ = arrangeAppearance($0.width) }
-    content.flow.add(group) { 26 + arrangeAppearance($0) }
-    if let browser {
-      let typography = EDGroup(NL("字体大小"))
-      let font = EDChoiceRow(title: NL("界面文字"), options: (10...24).map { (NL("{0} 磅", $0), String($0)) }, value: String(Int(ExplorerTypography.baseSize))) { [weak browser] value in
-        if let size = Int(value) { browser?.defaults.set(size, forKey: ExplorerTypography.preferenceKey) }
-      }
-      typography.content.addSubview(font); typography.arrange = { font.frame = $0 }
-      content.flow.add(typography) { _ in 58 }
-    }
     if let browser {
       let startup = EDGroup(NL("启动位置"))
       let destinations = [(NL("此电脑"), "computer"), (NL("个人文件夹"), "home"), (NL("自选文件夹…"), "custom")]
       let destination = EDChoiceRow(title: NL("默认打开"), options: destinations, value: NativeStartLocation.load(browser.defaults).rawValue) { [weak self, weak browser] value in
         guard let self, let browser, let location = NativeStartLocation(rawValue: value) else { return }
-        if location != .custom { browser.defaults.set(location.rawValue, forKey: NativeStartLocation.preferenceKey); self.select(0); return }
+        if location != .custom { browser.defaults.set(location.rawValue, forKey: NativeStartLocation.preferenceKey); self.select(Tab.general.rawValue); return }
         guard let window = self.window else { return }
         let picker = NSOpenPanel(); picker.canChooseFiles = false; picker.canChooseDirectories = true; picker.allowsMultipleSelection = false
         picker.directoryURL = NativeStartLocation.custom.url(home: browser.home, defaults: browser.defaults)
@@ -1192,7 +1175,7 @@ final class EDSettingsBody: EDView {
             browser?.defaults.set(folder.path, forKey: NativeStartLocation.customPathKey)
             browser?.defaults.set("custom", forKey: NativeStartLocation.preferenceKey)
           }
-          self?.select(0)
+          self?.select(Tab.general.rawValue)
         }
       }
       let folderPath = edLabel(browser.defaults.string(forKey: NativeStartLocation.customPathKey) ?? "", size: 12)
@@ -1222,82 +1205,82 @@ final class EDSettingsBody: EDView {
         max(26, ExplorerTypography.lineHeight + 8) + 46 + ExplorerTypography.rowHeight * 2 + (folderPath.isHidden ? 0 : ExplorerTypography.rowHeight + 4)
       }
     }
+    let language = EDGroup(NL("语言"))
+    let row = EDChoiceRow(title: NL("界面语言"), options: [(NL("跟随系统"), "system"), ("简体中文", "zh-CN"), ("繁體中文", "zh-TW"), ("English", "en")], value: browser?.defaults.string(forKey: "language") ?? "system") { [weak self] in self?.browser?.changeLanguage($0) }
+    language.content.addSubview(row)
+    language.arrange = { rect in row.frame = rect }
+    content.flow.add(language) { _ in max(26, ExplorerTypography.lineHeight + 8) + 32 }
     if let browser {
-      let density = EDGroup(NL("布局间距"))
+      let search = EDGroup(NL("文件搜索"))
+      let mode = EDChoiceRow(title: NL("搜索模式"), options: [(NL("普通文本"), "text"), (NL("通配符"), "wildcard"), (NL("正则表达式"), "regex")], value: FileSearchMode(rawValue: browser.defaults.string(forKey: "searchMode") ?? "")?.rawValue ?? "text") { [weak browser] in browser?.defaults.set($0, forKey: "searchMode") }
+      search.content.addSubview(mode); search.arrange = { mode.frame = $0 }
+      content.flow.add(search) { _ in max(26, ExplorerTypography.lineHeight + 8) + 32 }
+      let favorites = EDGroup(NL("快速访问")), extra = NativeSettingsView(browser: browser)
+      favorites.content.addSubview(extra); favorites.arrange = { extra.frame = $0 }
+      extra.onHeightChange = { [weak self] in self?.content.needsLayout = true }
+      content.flow.add(favorites) { _ in max(26, ExplorerTypography.lineHeight + 8) + extra.preferredHeight }
+    }
+  }
+  private func appearance() {
+    content.flow.gap = 20
+    let group = EDGroup(NL("外观"))
+    let options = [("light", NL("浅色")), ("dark", NL("深色")), ("system", NL("跟随系统"))]
+    let buttons = options.map { mode, label -> EDButton in
+      let button = EDButton(title: label, style: .radio)
+      button.iconName = mode == "light" ? "sun" : mode == "dark" ? "moon" : "computer"; button.labelSize = 13
+      button.checked = mode == theme
+      group.content.addSubview(button)
+      button.onPress = { [weak self] in
+        guard let self else { return }
+        self.theme = mode
+        self.onTheme(mode)
+        self.didChangeTheme?(mode)
+        self.select(Tab.appearance.rawValue)
+        self.window?.makeFirstResponder(self.tabs[Tab.appearance.rawValue])
+      }
+      return button
+    }
+    let arrangeAppearance: (CGFloat) -> CGFloat = { width in
+      var x: CGFloat = 0, y: CGFloat = 0
+      for button in buttons {
+        let itemWidth = ceil((button.title as NSString).size(withAttributes: [.font: ExplorerTypography.font()]).width) + 46
+        if x > 0 && x + itemWidth > width { x = 0; y += ExplorerTypography.rowHeight + 6 }
+        button.frame = NSRect(x: x, y: y, width: min(width, itemWidth), height: ExplorerTypography.rowHeight)
+        x += itemWidth + 18
+      }
+      return y + ExplorerTypography.rowHeight
+    }
+    group.arrange = { _ = arrangeAppearance($0.width) }
+    content.flow.add(group) { max(26, ExplorerTypography.lineHeight + 8) + arrangeAppearance($0) }
+    if let browser {
+      let display = EDGroup(NL("界面显示"))
+      let font = EDChoiceRow(title: NL("界面文字"), options: (10...24).map { (NL("{0} 磅", $0), String($0)) }, value: String(Int(ExplorerTypography.baseSize))) { [weak browser] value in
+        if let size = Int(value) { browser?.defaults.set(size, forKey: ExplorerTypography.preferenceKey) }
+      }
       let compact = EDButton(title: NL("使用 Windows 紧凑间距"), style: .checkbox)
       compact.checked = browser.defaults.bool(forKey: "compact")
       compact.onPress = { [weak compact, weak browser] in
         guard let compact else { return }; compact.checked.toggle(); browser?.defaults.set(compact.checked, forKey: "compact")
       }
-      density.content.addSubview(compact); density.arrange = { compact.frame = NSRect(x: 0, y: 0, width: $0.width, height: ExplorerTypography.rowHeight) }
-      content.flow.add(density) { _ in 54 }
-    }
-    let language = EDGroup(NL("语言"))
-    let row = EDChoiceRow(title: NL("界面语言"), options: [(NL("跟随系统"), "system"), ("简体中文", "zh-CN"), ("繁體中文", "zh-TW"), ("English", "en")], value: browser?.defaults.string(forKey: "language") ?? "system") { [weak self] in self?.browser?.changeLanguage($0) }
-    language.content.addSubview(row)
-    language.arrange = { rect in row.frame = rect }
-    content.flow.add(language) { _ in 58 }
-    if let browser {
-      let remote = EDGroup(NL("远程服务器"))
-      let reconnect = EDButton(title: NL("启动时自动重连已连接过的 SMB 服务器"), style: .checkbox)
-      reconnect.checked = browser.defaults.bool(forKey: "autoReconnectSMB")
-      reconnect.onPress = { [weak reconnect, weak browser] in guard let reconnect else { return }; reconnect.checked.toggle(); browser?.defaults.set(reconnect.checked, forKey: "autoReconnectSMB") }
-      remote.content.addSubview(reconnect); remote.arrange = { reconnect.frame = NSRect(x: 0, y: 0, width: $0.width, height: ExplorerTypography.rowHeight) }
-      content.flow.add(remote) { _ in 54 }
-      content.flow.add(terminalSettings(defaults: browser.defaults)) { _ in max(26, ExplorerTypography.lineHeight + 8) + 32 }
-      let search = EDGroup(NL("文件搜索"))
-      let mode = EDChoiceRow(title: NL("搜索模式"), options: [(NL("普通文本"), "text"), (NL("通配符"), "wildcard"), (NL("正则表达式"), "regex")], value: FileSearchMode(rawValue: browser.defaults.string(forKey: "searchMode") ?? "")?.rawValue ?? "text") { [weak browser] in browser?.defaults.set($0, forKey: "searchMode") }
-      search.content.addSubview(mode); search.arrange = { mode.frame = $0 }
-      content.flow.add(search) { _ in 58 }
-      let serverTransfer = EDGroup(NL("网络传输"))
-      let offload = EDButton(title: NL("启用同服务器跨共享传输优化"), style: .checkbox)
-      offload.checked = browser.defaults.object(forKey: "serverSideTransfer") as? Bool ?? true
-      offload.onPress = { [weak offload, weak browser] in
-        guard let offload else { return }; offload.checked.toggle(); browser?.defaults.set(offload.checked, forKey: "serverSideTransfer")
+      let animations = EDButton(title: NL("启用动画效果"), style: .checkbox)
+      animations.checked = ExplorerMotion.isEnabled(in: browser.defaults)
+      animations.onPress = { [weak animations, weak browser] in
+        guard let animations, let browser else { return }
+        animations.checked.toggle()
+        ExplorerMotion.setEnabled(animations.checked, in: browser.defaults)
       }
-      let forget = EDButton(title: NL("清除服务端传输登录信息"), style: .secondary)
-      forget.onPress = { [weak browser] in
-        guard let window = browser?.view.window else { return }
-        let alert = NSAlert(); alert.messageText = NL("清除服务端传输登录信息？")
-        alert.addButton(withTitle: NL("清除")); alert.addButton(withTitle: NL("取消"))
-        alert.beginSheetModal(for: window) { response in
-          guard response == .alertFirstButtonReturn else { return }
-          let code = NativeSMBAccounts.shared.forgetAll()
-          if code != 0 {
-            let failure = NSAlert(); failure.messageText = NL("无法清除登录信息"); failure.informativeText = NL("钥匙串错误码：{0}", String(code)); failure.beginSheetModal(for: window)
-          }
-        }
+      let motionHelp = NativeHelpButton(text: NL("关闭后跳过应用内过渡动画和淡入淡出，不影响系统和其他应用。"), accessibilityLabel: NL("动画效果说明"))
+      display.content.addSubview(font); display.content.addSubview(compact); display.content.addSubview(animations); display.content.addSubview(motionHelp)
+      display.arrange = { rect in
+        font.frame = NSRect(x: 0, y: 0, width: rect.width, height: 32)
+        compact.frame = NSRect(x: 0, y: 40, width: rect.width, height: ExplorerTypography.rowHeight)
+        let motionY = 40 + ExplorerTypography.rowHeight + 6
+        animations.frame = NSRect(x: 0, y: motionY, width: max(0, rect.width - 30), height: ExplorerTypography.rowHeight)
+        motionHelp.frame = NSRect(x: rect.width - 24, y: motionY, width: 24, height: ExplorerTypography.rowHeight)
       }
-      serverTransfer.content.addSubview(offload); serverTransfer.content.addSubview(forget)
-      serverTransfer.arrange = { rect in
-        offload.frame = NSRect(x: 0, y: 0, width: rect.width, height: ExplorerTypography.rowHeight)
-        forget.frame = NSRect(x: 0, y: ExplorerTypography.rowHeight + 6, width: max(240, forget.intrinsicContentSize.width), height: max(34, ExplorerTypography.rowHeight))
+      content.flow.add(display) { _ in
+        max(26, ExplorerTypography.lineHeight + 8) + 46 + ExplorerTypography.rowHeight * 2
       }
-      content.flow.add(serverTransfer) { _ in 94 }
-
-      let favorites = EDGroup(NL("快速访问")), extra = NativeSettingsView(browser: browser)
-      favorites.content.addSubview(extra); favorites.arrange = { extra.frame = $0 }
-      extra.onHeightChange = { [weak self] in self?.content.needsLayout = true }
-      content.flow.add(favorites) { _ in extra.preferredHeight + 26 }
-      if let integration = browser.systemIntegration {
-        let desktopGroup = EDGroup(NL("桌面（实验）")), desktop = NativeDesktopSettingsView(desktop: integration.desktop)
-        desktopGroup.content.addSubview(desktop); desktopGroup.arrange = { desktop.frame = $0 }
-        desktop.onHeightChange = { [weak self] in self?.content.needsLayout = true }
-        content.flow.add(desktopGroup) { _ in desktop.preferredHeight + 26 }
-        let group = EDGroup(NL("系统文件查看器（实验）")), system = NativeSystemSettingsView(integration: integration)
-        group.content.addSubview(system); group.arrange = { system.frame = $0 }
-        system.onHeightChange = { [weak self] in self?.content.needsLayout = true }
-        content.flow.add(group) { _ in system.preferredHeight + 26 }
-      }
-      let vcs = EDGroup(NL("版本控制"))
-      let toggle = EDButton(title: NL("启用 Git / SVN 状态角标和右键菜单"), style: .checkbox)
-      toggle.checked = browser.defaults.object(forKey: "versionControl") as? Bool ?? true
-      toggle.onPress = { [weak toggle, weak browser] in if let toggle { toggle.checked.toggle(); browser?.setVersionControl(toggle.checked) } }
-      let help = NativeHelpButton(text: NL("仅在仓库内启用。关闭后停止状态检测与刷新；需要已安装 Git 或 SVN 命令行工具。"), accessibilityLabel: NL("版本控制说明"))
-      vcs.content.addSubview(toggle); vcs.content.addSubview(help)
-      vcs.arrange = { rect in toggle.frame = NSRect(x: 0, y: 0, width: rect.width - 30, height: ExplorerTypography.rowHeight); help.frame = NSRect(x: rect.width - 24, y: 0, width: 24, height: ExplorerTypography.rowHeight) }
-      content.flow.add(vcs) { _ in 54 }
-
     }
     if onFolderDefaults != nil {
       let group = EDGroup(NL("文件夹视图"))
@@ -1314,9 +1297,68 @@ final class EDSettingsBody: EDView {
       [layout, sort, direction, reset].forEach(group.content.addSubview)
       group.arrange = { rect in
         for (index, row) in [layout, sort, direction].enumerated() { row.frame = NSRect(x: 0, y: CGFloat(index) * 44, width: rect.width, height: 32) }
-        reset.frame = NSRect(x: 0, y: 132, width: 140, height: 34)
+        reset.frame = NSRect(x: 0, y: 132, width: max(140, reset.intrinsicContentSize.width), height: 34)
       }
-      content.flow.add(group) { _ in 192 }
+      content.flow.add(group) { _ in max(26, ExplorerTypography.lineHeight + 8) + 166 }
+    }
+  }
+  private func systemAndNetwork() {
+    content.flow.gap = 20
+    guard let browser else {
+      content.flow.add(edLabel(NL("未设置"), size: 12)) { _ in 24 }
+      return
+    }
+    let network = EDGroup(NL("网络与 SMB"))
+    let reconnect = EDButton(title: NL("启动时自动重连已连接过的 SMB 服务器"), style: .checkbox)
+    reconnect.checked = browser.defaults.bool(forKey: "autoReconnectSMB")
+    reconnect.onPress = { [weak reconnect, weak browser] in guard let reconnect else { return }; reconnect.checked.toggle(); browser?.defaults.set(reconnect.checked, forKey: "autoReconnectSMB") }
+    let offload = EDButton(title: NL("启用同服务器跨共享传输优化"), style: .checkbox)
+    offload.checked = browser.defaults.object(forKey: "serverSideTransfer") as? Bool ?? true
+    offload.onPress = { [weak offload, weak browser] in
+      guard let offload else { return }; offload.checked.toggle(); browser?.defaults.set(offload.checked, forKey: "serverSideTransfer")
+    }
+    let forget = EDButton(title: NL("清除服务端传输登录信息"), style: .secondary)
+    forget.onPress = { [weak browser] in
+      guard let window = browser?.view.window else { return }
+      let alert = NSAlert(); alert.messageText = NL("清除服务端传输登录信息？")
+      alert.addButton(withTitle: NL("清除")); alert.addButton(withTitle: NL("取消"))
+      alert.beginSheetModal(for: window) { response in
+        guard response == .alertFirstButtonReturn else { return }
+        let code = NativeSMBAccounts.shared.forgetAll()
+        if code != 0 {
+          let failure = NSAlert(); failure.messageText = NL("无法清除登录信息"); failure.informativeText = NL("钥匙串错误码：{0}", String(code)); failure.beginSheetModal(for: window)
+        }
+      }
+    }
+    network.content.addSubview(reconnect); network.content.addSubview(offload); network.content.addSubview(forget)
+    network.arrange = { rect in
+      let row = ExplorerTypography.rowHeight
+      reconnect.frame = NSRect(x: 0, y: 0, width: rect.width, height: row)
+      offload.frame = NSRect(x: 0, y: row + 6, width: rect.width, height: row)
+      forget.frame = NSRect(x: 0, y: (row + 6) * 2, width: min(rect.width, max(240, forget.intrinsicContentSize.width)), height: max(34, row))
+    }
+    content.flow.add(network) { _ in
+      let row = ExplorerTypography.rowHeight
+      return max(26, ExplorerTypography.lineHeight + 8) + (row + 6) * 2 + max(34, row)
+    }
+    content.flow.add(terminalSettings(defaults: browser.defaults)) { _ in max(26, ExplorerTypography.lineHeight + 8) + 32 }
+    let vcs = EDGroup(NL("版本控制"))
+    let toggle = EDButton(title: NL("启用 Git / SVN 状态角标和右键菜单"), style: .checkbox)
+    toggle.checked = browser.defaults.object(forKey: "versionControl") as? Bool ?? true
+    toggle.onPress = { [weak toggle, weak browser] in if let toggle { toggle.checked.toggle(); browser?.setVersionControl(toggle.checked) } }
+    let help = NativeHelpButton(text: NL("仅在仓库内启用。关闭后停止状态检测与刷新；需要已安装 Git 或 SVN 命令行工具。"), accessibilityLabel: NL("版本控制说明"))
+    vcs.content.addSubview(toggle); vcs.content.addSubview(help)
+    vcs.arrange = { rect in toggle.frame = NSRect(x: 0, y: 0, width: max(0, rect.width - 30), height: ExplorerTypography.rowHeight); help.frame = NSRect(x: rect.width - 24, y: 0, width: 24, height: ExplorerTypography.rowHeight) }
+    content.flow.add(vcs) { _ in max(26, ExplorerTypography.lineHeight + 8) + ExplorerTypography.rowHeight }
+    if let integration = browser.systemIntegration {
+      let desktopGroup = EDGroup(NL("桌面（实验）")), desktop = NativeDesktopSettingsView(desktop: integration.desktop)
+      desktopGroup.content.addSubview(desktop); desktopGroup.arrange = { desktop.frame = $0 }
+      desktop.onHeightChange = { [weak self] in self?.content.needsLayout = true }
+      content.flow.add(desktopGroup) { _ in max(26, ExplorerTypography.lineHeight + 8) + desktop.preferredHeight }
+      let group = EDGroup(NL("系统文件查看器（实验）")), system = NativeSystemSettingsView(integration: integration)
+      group.content.addSubview(system); group.arrange = { system.frame = $0 }
+      system.onHeightChange = { [weak self] in self?.content.needsLayout = true }
+      content.flow.add(group) { _ in max(26, ExplorerTypography.lineHeight + 8) + system.preferredHeight }
     }
   }
   private func terminalSettings(defaults: UserDefaults) -> EDGroup {
@@ -1359,7 +1401,7 @@ final class EDSettingsBody: EDView {
         if self.toolbar.contains(id) { self.toolbar.removeAll { $0 == id } }
         else { self.toolbar.append(id) }
         onToolbar(self.toolbar)
-        self.select(1)
+        self.select(Tab.toolbar.rawValue)
       }
       let position = toolbar.firstIndex(of: id)
       row.up.isEnabled = position.map { $0 > 0 } ?? false
@@ -1368,7 +1410,7 @@ final class EDSettingsBody: EDView {
         guard let self, let onToolbar = self.onToolbar, let index = self.toolbar.firstIndex(of: id), self.toolbar.indices.contains(index + delta) else { return }
         self.toolbar.swapAt(index, index + delta)
         onToolbar(self.toolbar)
-        self.select(1)
+        self.select(Tab.toolbar.rawValue)
       }
       content.flow.add(row) { _ in 36 }
     }
@@ -1378,7 +1420,7 @@ final class EDSettingsBody: EDView {
         guard let self else { return }
         self.toolbar = ["cut", "copy", "paste", "rename", "trash"]
         onToolbar(self.toolbar)
-        self.select(1)
+        self.select(Tab.toolbar.rawValue)
       }
       let footer = EDView(); footer.addSubview(reset)
       content.flow.add(footer) { width in reset.frame = NSRect(x: 0, y: 12, width: min(width, reset.intrinsicContentSize.width), height: 34); return 46 }
@@ -1431,7 +1473,7 @@ final class EDSettingsBody: EDView {
       shortcutError = error; footer.addSubview(error)
       let reset = EDButton(title: NL("恢复默认快捷键"), style: .secondary)
       reset.onPress = { [weak self] in
-        guard let self else { return }; self.shortcutValues = self.shortcutRows.map { self.shortcutDefaults[$0.0] ?? $0.1 }; self.select(2)
+        guard let self else { return }; self.shortcutValues = self.shortcutRows.map { self.shortcutDefaults[$0.0] ?? $0.1 }; self.select(Tab.shortcuts.rawValue)
       }
       shortcutReset = reset; footer.addSubview(reset)
       let save = EDButton(title: NL("保存操作快捷键"), style: .primary)
