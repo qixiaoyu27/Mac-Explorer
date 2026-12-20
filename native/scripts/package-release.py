@@ -49,8 +49,11 @@ try:
         subprocess.run(['/usr/bin/hdiutil', 'verify', str(image)], check=True)
         sums = []
         for artifact in [archive, image]:
-            digest = hashlib.file_digest(artifact.open('rb'), 'sha256').hexdigest()
-            sums.append(f'{digest}  {artifact.name}\n')
+            hasher = hashlib.sha256()
+            with artifact.open('rb') as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+                    hasher.update(chunk)
+            sums.append(f'{hasher.hexdigest()}  {artifact.name}\n')
         (output / 'SHA256SUMS-native.txt').write_text(''.join(sums))
         shutil.copy2(root / 'scripts' / 'install-native.sh', output / 'install-native.sh')
 except BaseException:
