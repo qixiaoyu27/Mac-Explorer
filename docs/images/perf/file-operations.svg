@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="288" viewBox="0 0 800 288" role="img" aria-labelledby="title desc">
+  <title id="title">Mac Explorer · 20,000 files</title>
+  <desc id="desc">Median times in seconds for loose files, each 4 KiB. B0 and C7 are the same branch with optimizations disabled and enabled. Move is on the same volume. Trash is isolated.</desc>
+  <style>
+    text { font: 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; fill: #e6edf3 }
+    .base { fill: #526578 }
+    .new { fill: #56aeff }
+    .value { fill: #73bdff; font-weight: 650 }
+    .label { font-weight: 600 }
+    .rule { stroke: #303c49 }
+  </style>
+  <rect width="800" height="288" fill="#0d1117"/>
+  <g text-anchor="end">
+    <text x="604" y="30">B0</text>
+    <text x="697" y="30" class="value">C7</text>
+    <text x="795" y="30">B0 / C7</text>
+  </g>
+  <path class="rule" d="M0 47H800 M0 107H800 M0 167H800 M0 227H800"/>
+  <!-- Shared linear scale: 25 units per second. Ratios use unrounded medians. -->
+  <g transform="translate(0 77)">
+    <text y="6" class="label">Copy</text>
+    <rect x="120" y="-12" width="389.56" height="9" rx="4.5" class="base"/>
+    <rect x="120" y="3" width="37.13" height="9" rx="4.5" class="new"/>
+    <g text-anchor="end"><text x="604" y="6">15.58 s</text><text x="697" y="6" class="value">1.49 s</text><text x="795" y="6">10.49×</text></g>
+  </g>
+  <g transform="translate(0 137)">
+    <text y="6" class="label">Move</text>
+    <rect x="120" y="-12" width="135.62" height="9" rx="4.5" class="base"/>
+    <rect x="120" y="3" width="24.37" height="9" rx="4.5" class="new"/>
+    <g text-anchor="end"><text x="604" y="6">5.42 s</text><text x="697" y="6" class="value">0.97 s</text><text x="795" y="6">5.56×</text></g>
+  </g>
+  <g transform="translate(0 197)">
+    <text y="6" class="label">Trash</text>
+    <rect x="120" y="-12" width="154.11" height="9" rx="4.5" class="base"/>
+    <rect x="120" y="3" width="22.91" height="9" rx="4.5" class="new"/>
+    <g text-anchor="end"><text x="604" y="6">6.16 s</text><text x="697" y="6" class="value">0.92 s</text><text x="795" y="6">6.73×</text></g>
+  </g>
+  <g transform="translate(0 257)">
+    <text y="6" class="label">Empty Trash</text>
+    <rect x="120" y="-12" width="108.93" height="9" rx="4.5" class="base"/>
+    <rect x="120" y="3" width="9.66" height="9" rx="4.5" class="new"/>
+    <g text-anchor="end"><text x="604" y="6">4.36 s</text><text x="697" y="6" class="value">0.39 s</text><text x="795" y="6">11.28×</text></g>
+  </g>
+</svg>
