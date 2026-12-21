@@ -1,32 +1,26 @@
-<h1 align="center">
-  <img src="design/icon-selected-mirrored.png" width="88" alt=""><br>
-  Mac Explorer
-</h1>
+<div align="center">
+  <img src="design/icon-selected-mirrored.png" width="88" alt="Mac Explorer 图标">
+  <h1>Mac Explorer</h1>
+  <p><strong>简体中文</strong> &nbsp;·&nbsp; <a href="README.zh-TW.md">繁體中文</a> &nbsp;·&nbsp; <a href="README.en.md">English</a></p>
+  <h3>熟悉的操作，Mac 的体验。</h3>
+  <p>一款原生 macOS 文件管理器，让熟悉的 Windows 文件管理习惯，在 Mac 上继续。<br>从工作文档到生活照片，为每天与文件打交道的你而做。</p>
+  <p>
+    <a href="#下载与安装"><strong>一键安装</strong></a> &nbsp;·&nbsp;
+    <a href="#功能亮点">功能一览</a> &nbsp;·&nbsp;
+    <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases">更新记录</a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/platform-macOS%2013%2B-007ec6" alt="macOS 13+">
+    <img src="https://img.shields.io/badge/chip-Apple%20Silicon-0e7490" alt="Apple Silicon">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4c8a10" alt="AGPL-3.0 license"></a>
+    <a href="native/README.md"><img src="https://img.shields.io/badge/language-Swift-8641a5?logo=swift&amp;logoColor=white" alt="Swift"></a>
+    <a href="native/README.md"><img src="https://img.shields.io/badge/interface-AppKit-d05b23" alt="AppKit"></a>
+  </p>
+</div>
 
-<p align="center">
-  <strong>Windows 资源管理器的操作习惯，Mac 原生体验。</strong><br>
-  沿用熟悉的目录树和快捷键，带上 Finder 收藏夹和服务器。
-</p>
-
-<p align="center">
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?style=flat&amp;label=release&amp;labelColor=484848&amp;color=328263" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B-4a6fae?style=flat&amp;labelColor=484848&amp;logo=apple&amp;logoColor=white" alt="macOS 13+">
-  <img src="https://img.shields.io/badge/chip-Apple%20Silicon-557947?style=flat&amp;labelColor=484848" alt="Apple Silicon">
-  <a href="native/README.md"><img src="https://img.shields.io/badge/code-Swift-b96340?style=flat&amp;labelColor=484848&amp;logo=swift&amp;logoColor=white" alt="Swift"></a>
-  <a href="native/README.md"><img src="https://img.shields.io/badge/UI-AppKit-80609b?style=flat&amp;labelColor=484848" alt="AppKit"></a>
-</p>
-
-<p align="center">
-  <strong>简体中文</strong> &nbsp; / &nbsp; <a href="README.zh-TW.md">繁體中文</a> &nbsp; / &nbsp; <a href="README.en.md">English</a>
-</p>
+<br>
 
 <img src="docs/images/showcase/zh-CN-hero-light.webp" width="100%" alt="旅行照片文件夹：三个标签页、目录树、照片缩略图和详细信息窗格">
-
-<p align="center">
-  <a href="#下载与安装"><strong>一键安装与更新</strong></a> &nbsp; · &nbsp;
-  <a href="#功能亮点">功能亮点</a> &nbsp; · &nbsp;
-  <a href="#性能实测">性能实测</a>
-</p>
 
 ## 下载与安装
 
