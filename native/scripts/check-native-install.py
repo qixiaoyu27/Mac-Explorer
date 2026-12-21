@@ -3,6 +3,7 @@
 import hashlib
 import os
 import pathlib
+import platform
 import plistlib
 import pty
 import shutil
@@ -12,6 +13,7 @@ import zipfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
 installer = root / 'scripts/install-native.sh'
+arch = 'arm64' if subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.optional.arm64'], capture_output=True, text=True).stdout.strip() == '1' else platform.machine()
 checks = 0
 
 def run(command, **kwargs):
@@ -29,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     (electron / 'untouched').write_text('existing Electron user application')
     original = (electron / 'untouched').read_bytes()
     fixture_binary = folder / 'fixture-binary'
-    run(['/usr/bin/clang', '-arch', 'arm64', '-x', 'c', '-', '-o', str(fixture_binary)], input='int main(void) { return 0; }\n')
+    run(['/usr/bin/clang', '-arch', arch, '-x', 'c', '-', '-o', str(fixture_binary)], input='int main(void) { return 0; }\n')
 
     def make_app(version, identity='local.macexplorer.native-prototype'):
         directory = folder / ('source-' + version + '-' + str(len(list(folder.iterdir()))))
@@ -48,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
         source = make_app(version, identity)
         directory = source.parent / 'prepared'
         directory.mkdir()
-        archive = directory / f'Mac-Explorer-Native-{version}-mac-arm64.zip'
+        archive = directory / f'Mac-Explorer-Native-{version}-mac-{arch}.zip'
         if unsafe:
             with zipfile.ZipFile(archive, 'w') as handle:
                 handle.writestr('../escape.txt', 'must not escape')
@@ -106,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     assert canceled.returncode == 0 and 'Installation canceled' in canceled.stdout
     assert_quarantined(destination)
     corrupt = prepared('1.0.0')
-    (corrupt / 'SHA256SUMS-native.txt').write_text('0' * 64 + '  Mac-Explorer-Native-1.0.0-mac-arm64.zip\n')
+    (corrupt / 'SHA256SUMS-native.txt').write_text('0' * 64 + f'  Mac-Explorer-Native-1.0.0-mac-{arch}.zip\n')
     failed = confirm_install(b'y\n', dict(interactive_env, MAC_EXPLORER_NATIVE_PREPARED=str(corrupt)))
     assert failed.returncode != 0 and '更新包校验失败' in failed.stderr
     assert_quarantined(destination)
@@ -130,7 +132,7 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     install_package(prepared('1.0.2', identity='local.macexplorer.desktop'), success=False)
     assert (destination / 'Contents/Info.plist').read_bytes() == before
     invalid_checksum = prepared('1.0.2')
-    (invalid_checksum / 'SHA256SUMS-native.txt').write_text('0' * 64 + '  Mac-Explorer-Native-1.0.2-mac-arm64.zip\n')
+    (invalid_checksum / 'SHA256SUMS-native.txt').write_text('0' * 64 + f'  Mac-Explorer-Native-1.0.2-mac-{arch}.zip\n')
     install_package(invalid_checksum, success=False)
     install_package(prepared('1.0.2', unsafe=True), success=False)
     assert not (folder / 'escape.txt').exists()

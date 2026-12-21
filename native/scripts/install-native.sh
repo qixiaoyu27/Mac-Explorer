@@ -3,7 +3,14 @@
 set -euo pipefail
 export LC_ALL=C
 fail() { printf '安装失败：%s\n' "$*" >&2; exit 1; }
-[[ "$(uname -s)" == Darwin && "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]] || fail '需要 Apple Silicon Mac。'
+[[ "$(uname -s)" == Darwin ]] || fail '需要 macOS。'
+if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == 1 ]]; then
+  arch=arm64
+elif [[ "$(uname -m)" == x86_64 ]]; then
+  arch=x86_64
+else
+  fail '需要 Apple Silicon 或 Intel (x86_64) Mac。'
+fi
 [[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 && "$EUID" -ne 0 ]] || fail '需要 macOS 13 或更高版本，请勿使用 sudo。'
 install_and_open=0
 allow_unnotarized="${MAC_EXPLORER_ALLOW_UNNOTARIZED:-0}"
@@ -55,9 +62,9 @@ if [[ -n "$prepared" ]]; then
 else
   fetch "$repo/releases/latest/download/SHA256SUMS-native.txt" "$work/checksums"
 fi
-entry=$(awk 'length($1)==64 && $1 !~ /[^[:xdigit:]]/ && $2 ~ /^Mac-Explorer-Native-[0-9]+\.[0-9]+\.[0-9]+-mac-arm64\.zip$/ {print $1 " " $2}' "$work/checksums")
+entry=$(awk -v arch="$arch" 'length($1)==64 && $1 !~ /[^[:xdigit:]]/ && $2 ~ ("^Mac-Explorer-Native-[0-9]+\\.[0-9]+\\.[0-9]+-mac-" arch "\\.zip$") {print $1 " " $2}' "$work/checksums")
 [[ -n "$entry" && "$entry" != *$'\n'* ]] || fail '未找到唯一的原生更新包。'
-expected=${entry%% *}; archive=${entry#* }; version=${archive#Mac-Explorer-Native-}; version=${version%-mac-arm64.zip}
+expected=${entry%% *}; archive=${entry#* }; version=${archive#Mac-Explorer-Native-}; version=${version%-mac-${arch}.zip}
 [[ "$version" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] || fail '无效的版本号。'
 validate_app() {
   local app="$1" target_version="${2:-}" identity executable actual expected_executable=MacExplorerNative
@@ -69,7 +76,7 @@ validate_app() {
   else [[ "$identity" == local.macexplorer.native-prototype ]] || fail '应用标识不匹配；未替换任何应用。'; fi
   [[ "$executable" == "$expected_executable" && ! -L "$app/Contents/MacOS/$executable" && "$actual" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ && -x "$app/Contents/MacOS/$executable" ]] || fail '应用标识或执行文件不匹配；未替换任何应用。'
   [[ -z "$target_version" || "$actual" == "$target_version" ]] || fail '应用版本不匹配。'
-  /usr/bin/lipo "$app/Contents/MacOS/$executable" -verify_arch arm64 || fail '原生应用架构无效。'
+  /usr/bin/lipo "$app/Contents/MacOS/$executable" -verify_arch "$arch" || fail '原生应用架构无效。'
   /usr/bin/codesign --verify --deep --strict "$app" || fail '应用签名无效。'
 }
 if [[ -e "$existing" ]]; then

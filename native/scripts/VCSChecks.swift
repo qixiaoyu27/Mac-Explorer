@@ -15,7 +15,8 @@ private func command(_ executable: String, _ args: [String], _ directory: URL) t
   catch { fputs("Command \(args): \(error.localizedDescription)\n", stderr); throw error }
 }
 private func git(_ root: URL, _ args: String...) throws -> String { try command("/usr/bin/git", ["-c", "commit.gpgSign=false"] + args, root) }
-private func svn(_ root: URL, _ args: String...) throws -> String { try command("/opt/homebrew/bin/svn", ["--non-interactive"] + args, root) }
+private func toolPath(_ names: String...) -> String? { names.first { FileManager.default.isExecutableFile(atPath: $0) } }
+private func svn(_ root: URL, _ args: String...) throws -> String { try command(toolPath("/opt/homebrew/bin/svn", "/usr/local/bin/svn") ?? "/opt/homebrew/bin/svn", ["--non-interactive"] + args, root) }
 private func write(_ url: URL, _ value: String) throws { try Data(value.utf8).write(to: url) }
 private func read(_ url: URL) throws -> String { try String(contentsOf: url, encoding: .utf8) }
 private func setupGit(_ root: URL) throws {
@@ -165,14 +166,14 @@ struct VCSChecks {
     try check(finished.wait(timeout: .now() + 2) == .success, "Disable terminates a pending status process")
     try check(try blocked.status(directory: blockedRoot) == nil, "Disabled cache remains empty")
     print("PASS: Git parsing, aggregation, aliases, boundaries, staging, commit, backup, stale plans, symlinks, fast-forward, worktrees, enabled preference reapplication, disable")
-    if fm.isExecutableFile(atPath: "/opt/homebrew/bin/svn"), fm.isExecutableFile(atPath: "/opt/homebrew/bin/svnadmin") {
-      try checkSVN(temporary)
+    if toolPath("/opt/homebrew/bin/svn", "/usr/local/bin/svn") != nil, let svnadmin = toolPath("/opt/homebrew/bin/svnadmin", "/usr/local/bin/svnadmin") {
+      try checkSVN(temporary, svnadmin: svnadmin)
     } else { print("SKIP: SVN tools not installed") }
   }
 
-  static func checkSVN(_ temporary: URL) throws {
+  static func checkSVN(_ temporary: URL, svnadmin: String) throws {
     let fm = FileManager.default, repository = temporary.appendingPathComponent("svn-repository"), root = temporary.appendingPathComponent("svn-wc"), second = temporary.appendingPathComponent("svn-second")
-    _ = try command("/opt/homebrew/bin/svnadmin", ["create", repository.path], temporary)
+    _ = try command(svnadmin, ["create", repository.path], temporary)
     _ = try svn(temporary, "checkout", repository.absoluteString, root.path)
     let service = NativeVersionControl(backupDirectory: temporary.appendingPathComponent("svn-backups")); defer { service.setEnabled(false) }
     let file = root.appendingPathComponent("中文 & name@.txt"); try write(file, "original\n")

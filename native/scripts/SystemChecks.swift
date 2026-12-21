@@ -115,14 +115,15 @@ struct SystemChecks {
     try check(NativeUpdateValidation.compare("0.9.9", "1.0.0") == -1, "Major version update")
     try check(NativeUpdateValidation.compare("1.10.0", "1.2.9") == 1, "Numeric minor ordering")
     try rejected("invalid version") { _ = try NativeUpdateValidation.compare("1.0.0-beta", "1.0.0") }
-    let version = "1.2.3", archive = "Mac-Explorer-Native-1.2.3-mac-arm64.zip", base = "https://github.com/qixiaoyu27/Mac-Explorer/releases/download/v1.2.3/"
+    let arch = NativeUpdateValidation.architecture
+    let version = "1.2.3", archive = "Mac-Explorer-Native-1.2.3-mac-\(arch).zip", base = "https://github.com/qixiaoyu27/Mac-Explorer/releases/download/v1.2.3/"
     var release: [String: Any] = ["tag_name":"v" + version,"draft":false,"prerelease":false,"assets":[["name":archive,"size":120,"browser_download_url":base+archive], ["name":"SHA256SUMS-native.txt","size":100,"browser_download_url":base+"SHA256SUMS-native.txt"]]]
     func parsed() throws -> NativeRelease { try NativeUpdateValidation.release(JSONSerialization.data(withJSONObject: release)) }
     try check(parsed().version == version && parsed().bytes == 120, "Native release accepted")
     release["draft"] = true; try rejected("draft release") { _ = try parsed() }; release["draft"] = false
     release["prerelease"] = true; try rejected("prerelease") { _ = try parsed() }; release["prerelease"] = false
     let nativeAssets = release["assets"]!
-    release["assets"] = [["name":"Mac-Explorer-1.2.3-mac-arm64.zip","size":120,"browser_download_url":base+"Mac-Explorer-1.2.3-mac-arm64.zip"]]
+    release["assets"] = [["name":"Mac-Explorer-1.2.3-mac-\(arch).zip","size":120,"browser_download_url":base+"Mac-Explorer-1.2.3-mac-\(arch).zip"]]
     try rejected("Electron archive") { _ = try parsed() }; release["assets"] = nativeAssets
     var assets = release["assets"] as! [[String: Any]]
     assets[0]["browser_download_url"] = "https://example.com/" + archive; release["assets"] = assets
@@ -153,7 +154,7 @@ struct SystemChecks {
     let code = root.appendingPathComponent("main.c")
     try Data("int main(void) { return 0; }\n".utf8).write(to: code)
     let executable = root.appendingPathComponent("fixture-executable")
-    _ = try NativeCommand.run(executable: "/usr/bin/clang", arguments: ["-arch", "arm64", code.path, "-o", executable.path])
+    _ = try NativeCommand.run(executable: "/usr/bin/clang", arguments: ["-arch", arch, code.path, "-o", executable.path])
     func signedApp(_ directory: String, version: String) throws -> URL {
       let app = root.appendingPathComponent(directory).appendingPathComponent(NativeUpdateValidation.appName)
       try fm.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)

@@ -94,11 +94,12 @@ enum NativeVCSUIChecks {
     try expect(!fm.fileExists(atPath: repository.appendingPathComponent("from-peer.txt").path), "Git update preview is read-only")
     try await execute(update); update.close()
     try expect(try read(repository.appendingPathComponent("from-peer.txt")) == "local peer content\n", "Git update window fast-forwards only a disposable local repository")
-    if fm.isExecutableFile(atPath: "/opt/homebrew/bin/svn"), fm.isExecutableFile(atPath: "/opt/homebrew/bin/svnadmin") {
+    if let svnBin = ["/opt/homebrew/bin/svn", "/usr/local/bin/svn"].first(where: { fm.isExecutableFile(atPath: $0) }),
+       let svnadmin = ["/opt/homebrew/bin/svnadmin", "/usr/local/bin/svnadmin"].first(where: { fm.isExecutableFile(atPath: $0) }) {
       let svnRepository = root.appendingPathComponent("svn-repository"), wc = root.appendingPathComponent("svn-wc"), svnPeer = root.appendingPathComponent("svn-peer")
       let config = root.appendingPathComponent("svn-config"); try fm.createDirectory(at: config, withIntermediateDirectories: false)
-      func svn(_ directory: URL, _ arguments: String...) async throws -> String { try await command("/opt/homebrew/bin/svn", ["--non-interactive", "--config-dir", config.path] + arguments, at: directory) }
-      _ = try await command("/opt/homebrew/bin/svnadmin", ["create", svnRepository.path], at: root)
+      func svn(_ directory: URL, _ arguments: String...) async throws -> String { try await command(svnBin, ["--non-interactive", "--config-dir", config.path] + arguments, at: directory) }
+      _ = try await command(svnadmin, ["create", svnRepository.path], at: root)
       _ = try await svn(root, "checkout", svnRepository.absoluteString, wc.path)
       let file = wc.appendingPathComponent("tracked.txt"), newFile = wc.appendingPathComponent("new.txt")
       try write(file, "svn original\n"); _ = try await svn(wc, "add", "tracked.txt"); _ = try await svn(wc, "commit", "-m", "initial")

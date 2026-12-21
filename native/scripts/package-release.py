@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import pathlib
+import platform
 import plistlib
 import re
 import shutil
@@ -24,7 +25,11 @@ if info.get('CFBundleIdentifier') != 'local.macexplorer.native-prototype' or inf
     raise SystemExit('Expected the independent Native bundle with a stable version.')
 if any(item.is_symlink() for item in app.rglob('*')):
     raise SystemExit('Native update archives must not contain symlinks.')
-subprocess.run(['/usr/bin/lipo', str(app / 'Contents/MacOS/MacExplorerNative'), '-verify_arch', 'arm64'], check=True)
+archs = subprocess.check_output(['/usr/bin/lipo', '-archs', str(app / 'Contents/MacOS/MacExplorerNative')], text=True).split()
+arch = archs[0] if len(archs) == 1 and archs[0] in ('arm64', 'x86_64') else platform.machine()
+if arch not in ('arm64', 'x86_64'):
+    raise SystemExit(f'Unsupported architecture: {arch}')
+subprocess.run(['/usr/bin/lipo', str(app / 'Contents/MacOS/MacExplorerNative'), '-verify_arch', arch], check=True)
 subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
 output = args.output or root / 'output' / 'release' / version
 if output.exists():
@@ -39,7 +44,7 @@ try:
             shutil.copy2(root / 'scripts' / name, staged / 'Contents/Resources' / name)
         subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', str(staged)], check=True)
         subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(staged)], check=True)
-        stem = f'Mac-Explorer-Native-{version}-mac-arm64'
+        stem = f'Mac-Explorer-Native-{version}-mac-{arch}'
         archive = output / f'{stem}.zip'
         subprocess.run(['/usr/bin/ditto', '-c', '-k', '--norsrc', '--keepParent', str(staged), str(archive)], check=True)
         (folder / 'Applications').symlink_to('/Applications')

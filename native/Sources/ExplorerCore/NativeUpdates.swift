@@ -39,6 +39,13 @@ public enum NativeUpdateValidation {
   public static let bundleID = "local.macexplorer.native-prototype"
   public static let appName = "Mac Explorer.app"
   public static let checksumName = "SHA256SUMS-native.txt"
+#if arch(arm64)
+  public static let architecture = "arm64"
+#elseif arch(x86_64)
+  public static let architecture = "x86_64"
+#else
+#error("Unsupported macOS architecture")
+#endif
   public static func failure(_ message: String) -> NSError { NSError(domain: "MacExplorer.NativeUpdate", code: 1, userInfo: [NSLocalizedDescriptionKey: NL(message)]) }
   public static func compare(_ left: String, _ right: String) throws -> Int {
     let pattern = #"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$"#
@@ -50,7 +57,7 @@ public enum NativeUpdateValidation {
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], json["draft"] as? Bool == false, json["prerelease"] as? Bool == false,
       let tag = json["tag_name"] as? String, tag.hasPrefix("v"), let assets = json["assets"] as? [[String: Any]] else { throw failure("最新发布信息不完整，请稍后重试。") }
     let version = String(tag.dropFirst()); _ = try compare(version, version)
-    let archive = "Mac-Explorer-Native-\(version)-mac-arm64.zip"
+    let archive = "Mac-Explorer-Native-\(version)-mac-\(architecture).zip"
     let base = "https://github.com/qixiaoyu27/Mac-Explorer/releases/download/v\(version)"
     for name in [archive, checksumName] {
       let matches = assets.filter { $0["name"] as? String == name }
@@ -73,7 +80,7 @@ public enum NativeUpdateValidation {
       let actualVersion = info["CFBundleShortVersionString"] as? String,
       version == nil || actualVersion == version, fm.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/MacExplorerNative").path) else { throw failure("更新应用标识或版本不匹配。") }
     _ = try compare(actualVersion, actualVersion)
-    _ = try NativeCommand.run(executable: "/usr/bin/lipo", arguments: [app.appendingPathComponent("Contents/MacOS/MacExplorerNative").path, "-verify_arch", "arm64"])
+    _ = try NativeCommand.run(executable: "/usr/bin/lipo", arguments: [app.appendingPathComponent("Contents/MacOS/MacExplorerNative").path, "-verify_arch", architecture])
     _ = try NativeCommand.run(executable: "/usr/bin/codesign", arguments: ["--verify", "--deep", "--strict", app.path], timeout: 120)
   }
   public static func validateArchive(_ archive: URL) throws {
