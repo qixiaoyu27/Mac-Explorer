@@ -15,18 +15,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?label=release&labelColor=0f172a&color=0067c0" alt="Latest release"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat&label=stars&labelColor=0f172a&color=0067c0" alt="GitHub Stars"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-334155?labelColor=0f172a" alt="macOS 13+ Apple Silicon">
-  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-334155?labelColor=0f172a" alt="Swift + AppKit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-334155?labelColor=0f172a" alt="AGPL-3.0"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?style=flat-square&label=release&labelColor=2b3137&color=0078d4" alt="Latest release"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat-square&label=stars&labelColor=2b3137&color=0078d4" alt="GitHub Stars"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-3d444d?style=flat-square&labelColor=2b3137" alt="macOS 13+ Apple Silicon">
+  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-3d444d?style=flat-square&labelColor=2b3137" alt="Swift + AppKit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3d444d?style=flat-square&labelColor=2b3137" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/Quick_Install_macOS-0067C0?style=for-the-badge&logo=apple&logoColor=white" alt="Quick install"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/Download_DMG-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="Download DMG"></a>
-  <a href="#how-fast"><img src="https://img.shields.io/badge/Benchmarks_7.44x-0D9488?style=for-the-badge" alt="Benchmarks"></a>
-  <a href="docs/PERFORMANCE_BENCHMARK.md"><img src="https://img.shields.io/badge/Full_Benchmark_Paper-334155?style=for-the-badge" alt="Full benchmark paper"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Download_for_macOS-0078D4?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/GitHub_Releases-2b3137?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Releases"></a>
+  <a href="#how-fast"><img src="https://img.shields.io/badge/Benchmarks-2b3137?style=for-the-badge&logo=speedtest&logoColor=white" alt="Benchmarks"></a>
+  <br>
+  <sub><a href="#install">One-line install &amp; Homebrew</a> · <a href="docs/PERFORMANCE_BENCHMARK.md">Full Benchmark Paper (ZH)</a> · <a href="#faq">FAQ</a></sub>
 </p>
 
 <picture>
@@ -124,7 +125,7 @@ We benchmark both **20,000-file copy, move, trash & empty workloads** (78.1 MiB,
 | Recursive search across 20,000 files (`W5a`–`W5c`) | **4.9–7.4 ms** | 150.5–172.8 ms | **23.3–35.2×** | Two-stage 5-attr scan + 6 workers + linear wildcard |
 | Group / Sort 10,000 files by kind (`W3a` / `W2b`) | **2.8 / 10.6 ms** | 448.1 / 394.4 ms | **162.5× / 37.2×** | Static kind table + index-permutation sort |
 | 200 same-type icons / 90 mixed media (`W4a` / `W4b`) | **4.6 / 19.3 ms** | 61.7 / 100.2 ms | **14.2× / 5.17×** | In-process concurrent pipeline + `getxattr` binding check |
-| Cold open 5,000-file folder / Mode+Group (`W7a` / `W7c`) | **46.8 / 68.0 ms** | 96.8 / 299.3 ms | **2.09× / 4.32×** | Active-view reload + $O_2 \times O_3$ UTF-8 synergy |
+| Cold open 5,000-file folder / Mode+Group (`W7a` / `W7c`) | **46.8 / 68.0 ms** | 96.8 / 299.3 ms | **2.09× / 4.32×** | Active-view reload + O2 × O3 UTF-8 synergy |
 | Core Peak RSS / 20k-bench Peak RSS | **59.1 / 501.9 MiB** | 152.0 / 685.9 MiB | **-61.2% / -26.8%** | Eliminated regex spikes, redundant `NSURL` & staging churn |
 
 <details>

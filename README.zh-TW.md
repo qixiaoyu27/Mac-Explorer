@@ -15,18 +15,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?label=release&labelColor=0f172a&color=0067c0" alt="最新版本"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat&label=stars&labelColor=0f172a&color=0067c0" alt="GitHub Stars"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-334155?labelColor=0f172a" alt="macOS 13+ Apple Silicon">
-  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-334155?labelColor=0f172a" alt="Swift + AppKit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-334155?labelColor=0f172a" alt="AGPL-3.0"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?style=flat-square&label=release&labelColor=2b3137&color=0078d4" alt="最新版本"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat-square&label=stars&labelColor=2b3137&color=0078d4" alt="GitHub Stars"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-3d444d?style=flat-square&labelColor=2b3137" alt="macOS 13+ Apple Silicon">
+  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-3d444d?style=flat-square&labelColor=2b3137" alt="Swift + AppKit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3d444d?style=flat-square&labelColor=2b3137" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="#安裝與下載"><img src="https://img.shields.io/badge/一鍵安裝_macOS-0067C0?style=for-the-badge&logo=apple&logoColor=white" alt="一鍵安裝"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/下載_DMG-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="下載 DMG"></a>
-  <a href="#有多快實測數據"><img src="https://img.shields.io/badge/效能實測_7.44x-0D9488?style=for-the-badge" alt="效能實測"></a>
-  <a href="docs/PERFORMANCE_BENCHMARK.md"><img src="https://img.shields.io/badge/完整實驗論文-334155?style=for-the-badge" alt="完整實驗論文"></a>
+  <a href="#安裝與下載"><img src="https://img.shields.io/badge/Download_for_macOS-0078D4?style=for-the-badge&logo=apple&logoColor=white" alt="下載 macOS 版"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/GitHub_Releases-2b3137?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Releases"></a>
+  <a href="#有多快實測數據"><img src="https://img.shields.io/badge/Benchmarks-2b3137?style=for-the-badge&logo=speedtest&logoColor=white" alt="效能實測"></a>
+  <br>
+  <sub><a href="#安裝與下載">一鍵安裝與 Homebrew</a> · <a href="docs/PERFORMANCE_BENCHMARK.md">閱讀完整實驗論文</a> · <a href="#常見問題faq">常見問題</a></sub>
 </p>
 
 <picture>

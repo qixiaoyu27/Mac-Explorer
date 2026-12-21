@@ -15,18 +15,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?label=release&labelColor=0f172a&color=0067c0" alt="最新版本"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat&label=stars&labelColor=0f172a&color=0067c0" alt="GitHub Stars"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-334155?labelColor=0f172a" alt="macOS 13+ Apple Silicon">
-  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-334155?labelColor=0f172a" alt="Swift + AppKit"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-334155?labelColor=0f172a" alt="AGPL-3.0"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/github/v/release/qixiaoyu27/Mac-Explorer?style=flat-square&label=release&labelColor=2b3137&color=0078d4" alt="最新版本"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/stargazers"><img src="https://img.shields.io/github/stars/qixiaoyu27/Mac-Explorer?style=flat-square&label=stars&labelColor=2b3137&color=0078d4" alt="GitHub Stars"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-3d444d?style=flat-square&labelColor=2b3137" alt="macOS 13+ Apple Silicon">
+  <a href="native/README.md"><img src="https://img.shields.io/badge/Swift%20%2B%20AppKit-0%20Electron-3d444d?style=flat-square&labelColor=2b3137" alt="Swift + AppKit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3d444d?style=flat-square&labelColor=2b3137" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="#安装与下载"><img src="https://img.shields.io/badge/一键安装_macOS-0067C0?style=for-the-badge&logo=apple&logoColor=white" alt="一键安装"></a>
-  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/下载_DMG-0F172A?style=for-the-badge&logo=github&logoColor=white" alt="下载 DMG"></a>
-  <a href="#有多快实测数据"><img src="https://img.shields.io/badge/性能实测_7.44x-0D9488?style=for-the-badge" alt="性能实测"></a>
-  <a href="docs/PERFORMANCE_BENCHMARK.md"><img src="https://img.shields.io/badge/完整实验论文-334155?style=for-the-badge" alt="完整实验论文"></a>
+  <a href="#安装与下载"><img src="https://img.shields.io/badge/Download_for_macOS-0078D4?style=for-the-badge&logo=apple&logoColor=white" alt="下载 macOS 版"></a>
+  <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases/latest"><img src="https://img.shields.io/badge/GitHub_Releases-2b3137?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Releases"></a>
+  <a href="#有多快实测数据"><img src="https://img.shields.io/badge/Benchmarks-2b3137?style=for-the-badge&logo=speedtest&logoColor=white" alt="性能实测"></a>
+  <br>
+  <sub><a href="#安装与下载">一键安装与 Homebrew</a> · <a href="docs/PERFORMANCE_BENCHMARK.md">阅读完整实验论文</a> · <a href="#常见问题faq">常见问题</a></sub>
 </p>
 
 <picture>
@@ -101,7 +102,7 @@
 
 我们不只测单个排序微基准，而是构建了**两套完整受控实验**：
 1. **20,000 文件真实内容复制 / 剪切 / 回收站 / 清空**（78.1 MiB，每文件 4 KiB），与 Finder 底层调用的无校验单线程 macOS `FileManager` 原语（理论时间下界）同会话直接对比；
-2. **23 项浏览、排序、分组、图标、搜索与端到端 UI 负载**的 14 配置全消融实验（$O_1$–$O_6$ 累积叠加 + 留一法 LOO + 960,000 次跨三语种对抗等价校验）。
+2. **23 项浏览、排序、分组、图标、搜索与端到端 UI 负载**的 14 配置全消融实验（O1–O6 累积叠加 + 留一法 LOO + 960,000 次跨三语种对抗等价校验）。
 
 ### 20,000 量级文件操作：带 6 轮防篡改校验，综合仍快于无校验 `FileManager` 1.30×
 
@@ -128,7 +129,7 @@
 | 20,000 文件递归检索 (`W5a`–`W5c`) | **4.9–7.4 ms** | 150.5–172.8 ms | **23.3–35.2×** | 两阶段 5 属性轻量扫描 + 6 并发 + 线性通配 |
 | 10,000 文件类型分组 / 排序 (`W3a` / `W2b`) | **2.8 / 10.6 ms** | 448.1 / 394.4 ms | **162.5× / 37.2×** | 零正则静态类型表 + 索引置换排序（96 万次对抗零偏差） |
 | 200 同类图标 / 90 混合媒体缩略图 (`W4a` / `W4b`) | **4.6 / 19.3 ms** | 61.7 / 100.2 ms | **14.2× / 5.17×** | 进程内并发管线 + `getxattr` 快速绑定检测 + L1/L2 缓存 |
-| 5,000 文件端到端冷开 / 视图切换分组 (`W7a` / `W7c`) | **46.8 / 68.0 ms** | 96.8 / 299.3 ms | **2.09× / 4.32×** | 仅重载活动视图 + $O_2 \times O_3$ 连续 UTF-8 跨层协同 |
+| 5,000 文件端到端冷开 / 视图切换分组 (`W7a` / `W7c`) | **46.8 / 68.0 ms** | 96.8 / 299.3 ms | **2.09× / 4.32×** | 仅重载活动视图 + O2 × O3 连续 UTF-8 跨层协同 |
 | Core 进程峰值内存 / 2 万文件峰值内存 | **59.1 / 501.9 MiB** | 152.0 / 685.9 MiB | **-61.2% / -26.8%** | 消除瞬时正则堆尖峰、冗余 `NSURL` 与独立暂存目录 |
 
 <details>
@@ -144,7 +145,7 @@
 
 ![14 配置累积消融与 LOO 分析](docs/images/perf/fig2_ablation_cum_and_loo.png)
 
-**$O_2 \times O_3$ 跨层非线性协同（消除 17% 非连续 UTF-16 `CFString`）与 30,000 文件扩展曲线**
+**O2 × O3 跨层非线性协同（消除 17% 非连续 UTF-16 `CFString`）与 30,000 文件扩展曲线**
 
 ![跨层协同与扩展性曲线](docs/images/perf/fig5_synergy_and_scaling.png)
 
