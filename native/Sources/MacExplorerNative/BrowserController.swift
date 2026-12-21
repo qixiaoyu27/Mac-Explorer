@@ -1141,6 +1141,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func refreshVisibleIcons() {
     guard !stopped, !loading else { return }
+    if PerfConfig.o4NativeIconPipeline { IconLoader.shared.invalidateExtensionBindings() }
     if mode == .details {
       guard let column = table.tableColumns.firstIndex(where: { $0.identifier.rawValue == "name" }) else { return }
       let rows = table.rows(in: table.visibleRect)
@@ -1217,10 +1218,27 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       })
     }
     let token = queryGeneration, navigation = generation, hidden = showHidden, query = searchActive ? "" : search.stringValue, order = sort, direction = ascending, foldersFirst = foldersFirst
-    let task = Task.detached(priority: .userInitiated) { EntryQuery.apply(snapshot.entries, showHidden: hidden, query: query, sort: order, ascending: direction, foldersFirst: foldersFirst) }; queryTask = task
+    let vcsMarks = PerfConfig.o6UIAndTransferTightening ? vcsStatus?.statesByPath : nil
+    let task = Task.detached(priority: .userInitiated) {
+      let sorted = EntryQuery.apply(snapshot.entries, showHidden: hidden, query: query, sort: order, ascending: direction, foldersFirst: foldersFirst)
+      if PerfConfig.o6UIAndTransferTightening {
+        guard let vcsMarks, !vcsMarks.isEmpty else { return sorted }
+        return sorted.map { entry in var value = entry; value.vcsMark = vcsMarks[entry.id]?.mark; return value }
+      }
+      return sorted
+    }; queryTask = task
     Task { @MainActor [weak self] in
       let result = await task.value; guard let self, self.queryGeneration == token, self.generation == navigation else { return }
-      self.entries = result.map { entry in var value = entry; value.vcsMark = self.vcsStatus?.statesByPath[entry.id]?.mark; return value }; self.loading = false; self.displayedMilliseconds = Date().timeIntervalSince(self.startedAt) * 1000; self.render(); self.restoreLocationState()
+      if PerfConfig.o6UIAndTransferTightening {
+        if let currentMarks = self.vcsStatus?.statesByPath, currentMarks != vcsMarks {
+          self.entries = result.map { entry in var value = entry; value.vcsMark = currentMarks[entry.id]?.mark; return value }
+        } else {
+          self.entries = result
+        }
+      } else {
+        self.entries = result.map { entry in var value = entry; value.vcsMark = self.vcsStatus?.statesByPath[entry.id]?.mark; return value }
+      }
+      self.loading = false; self.displayedMilliseconds = Date().timeIntervalSince(self.startedAt) * 1000; self.render(); self.restoreLocationState()
     }
   }
   private func updateLoadingPlaceholder(needed: Bool) {
@@ -1262,7 +1280,11 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       if requested == nil, let oldTopology { selectionManager.OnGroupByChanged(previous: oldTopology) }
       selectionManager.OnCollectionEvent(previous: previousTopology)
     }
-    table.reloadData(); collection.reloadData()
+    if PerfConfig.o6UIAndTransferTightening {
+      if mode == .details { table.reloadData() } else { collection.reloadData() }
+    } else {
+      table.reloadData(); collection.reloadData()
+    }
     content.install(document)
     projectSelection(reloading: true)
     syncingSelection = false
@@ -1685,7 +1707,10 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func setGroupOrder(_ newest: Bool) { groupNewestFirst = newest; saveView(group: "grouping"); render() }
 
-  func numberOfRows(in tableView: NSTableView) -> Int { displayRows.count }
+  func numberOfRows(in tableView: NSTableView) -> Int {
+    if PerfConfig.o6UIAndTransferTightening && mode != .details { return 0 }
+    return displayRows.count
+  }
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { entryIndex(at: row) != nil }
   func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { groupIndex(at: row) != nil }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { groupIndex(at: row) != nil ? max(38, appliedFontSize + 25) : preferredRowHeight }
@@ -1705,8 +1730,10 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       cell.checkbox.state = fileNode(at: row).map(selectionManager.IsSelected) == true ? .on : .off; cell.checkbox.changed = { [weak self] in self?.toggleSelection(at: row, selected: $0) }
       cell.alphaValue = isCut && clipboard.contains(entry.url) ? 0.44 : entry.isHidden ? 0.6 : 1; return cell
     }
-    let cell = (table.makeView(withIdentifier: id, owner: self) as? MetadataCell) ?? MetadataCell(); cell.identifier = id; cell.value.font = ExplorerTypography.font()
-    cell.value.alignment = tableColumn.headerCell.alignment
+    let cell = (table.makeView(withIdentifier: id, owner: self) as? MetadataCell) ?? MetadataCell(); cell.identifier = id
+    let font = ExplorerTypography.font()
+    if !PerfConfig.o6UIAndTransferTightening || cell.value.font != font { cell.value.font = font }
+    if !PerfConfig.o6UIAndTransferTightening || cell.value.alignment != tableColumn.headerCell.alignment { cell.value.alignment = tableColumn.headerCell.alignment }
     switch id.rawValue { case "modified": cell.value.stringValue = entry.modified.map(dateFormatter.string) ?? ""; case "created": cell.value.stringValue = entry.created.map(dateFormatter.string) ?? ""; case "added": cell.value.stringValue = entry.added.map(dateFormatter.string) ?? "—"; case "size": cell.value.stringValue = entry.isDirectory ? "" : ExplorerFormat.size(entry.size); default: cell.value.stringValue = entry.kind }; return cell
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
@@ -2876,6 +2903,17 @@ extension BrowserController {
     guard !stopped else { return }
     guard let service = versionControl, service.isEnabled, directory.isFileURL, !viewingTrash else {
       vcsGeneration += 1; vcsTask?.cancel(); vcsPendingRefresh = nil
+      if PerfConfig.o6UIAndTransferTightening {
+        let hadStatus = vcsStatus != nil
+        vcsStatus = nil
+        var clearedAny = false
+        for index in entries.indices where entries[index].vcsMark != nil {
+          entries[index].vcsMark = nil
+          clearedAny = true
+        }
+        if hadStatus || clearedAny { render() }
+        return
+      }
       vcsStatus = nil; for index in entries.indices { entries[index].vcsMark = nil }; render(); return
     }
     guard vcsReads == 0 else { vcsPendingRefresh = (vcsPendingRefresh ?? false) || force; return }

@@ -17,6 +17,13 @@ public struct FileActionChange: Sendable {
     self.kind = kind
     self.destinationIdentity = try? FileActions.identity(destination)
   }
+
+  internal init(source: URL?, destination: URL, kind: FileActionKind, destinationIdentity: String?) {
+    self.source = source
+    self.destination = destination
+    self.kind = kind
+    self.destinationIdentity = destinationIdentity
+  }
 }
 
 public struct FileActionResult: Sendable {
@@ -372,79 +379,334 @@ public enum FileActions {
     return transfer(sources, to: directory, move: move, hooks: hooks, testTrash: testTrash, trashStore: trashStore)
   }
 
+  private final class ModificationSourceValidator {
+    private let protectedRaw: Set<String>
+    private let protectedCanonical: Set<String>
+    private var resolvedParents: [String: String] = [:]
+
+    init() {
+      let paths = ["/System", "/Library", "/Applications", "/Users", FileManager.default.homeDirectoryForCurrentUser.path]
+      var raw = Set<String>()
+      var canonical = Set<String>()
+      for p in paths {
+        let url = URL(fileURLWithPath: p)
+        raw.insert(url.path)
+        let c = url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent).path
+        canonical.insert(c)
+      }
+      self.protectedRaw = raw
+      self.protectedCanonical = canonical
+    }
+
+    func validate(_ source: URL) throws {
+      if protectedRaw.contains(source.path) {
+        throw FileActions.failure(NL("不能修改这个系统位置。"))
+      }
+      let parentURL = source.deletingLastPathComponent()
+      let parentKey = parentURL.path
+      let resolvedParent: String
+      if let cached = resolvedParents[parentKey] {
+        resolvedParent = cached
+      } else {
+        let r = parentURL.resolvingSymlinksInPath().path
+        if resolvedParents.count >= 128 { resolvedParents.removeAll(keepingCapacity: true) }
+        resolvedParents[parentKey] = r
+        resolvedParent = r
+      }
+      let canonicalPath = resolvedParent == "/" ? "/" + source.lastPathComponent : resolvedParent + "/" + source.lastPathComponent
+      if protectedCanonical.contains(canonicalPath) {
+        throw FileActions.failure(NL("不能修改这个系统位置。"))
+      }
+    }
+  }
+
+  private static func identityFromStat(_ value: stat) -> String {
+    "\(value.st_dev):\(value.st_ino):\(value.st_birthtimespec.tv_sec):\(value.st_birthtimespec.tv_nsec)"
+  }
+
   static func transfer(_ sources: [URL], to directory: URL, move: Bool, hooks: TransferHooks, testTrash: URL? = nil, trashStore: TrashStore? = nil) -> FileActionResult {
     var succeeded: [URL] = []
     var errors: [String] = []
     var changes: [FileActionChange] = []
     var transfers: [FileTransferItem] = []
     var seen = Set<URL>()
-    items: for input in sources where seen.insert(input).inserted {
-      if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break }
+
+    func processSequential(_ input: URL) {
       var destinationName = input.lastPathComponent
       while true {
-      do {
-        let source = try existingURL(input)
-        if move { try validateModificationSource(source) }
-        let directory = try directoryURL(directory)
-        try rejectDescendant(source, directory: directory)
-        let sameFolder = try sameDirectory(source.deletingLastPathComponent(), directory)
-        if move && sameFolder {
-          transfers.append(FileTransferItem(source: input, destination: source, outcome: .moved, method: .noOp, contentVerified: false, datesVerified: false, recoveryLocations: [], message: nil))
-          succeeded.append(source)
-          continue items
-        }
-        let destination: URL
-        if sameFolder {
-          destination = try copyBeside(source, in: directory, hooks: hooks, transfers: &transfers)
-          if let message = transfers.last?.message { errors.append(message) }
-        } else {
-          destination = directory.appendingPathComponent(destinationName)
-          let item = try VerifiedTransfer.perform(source, to: destination, move: move, hooks: hooks)
-          transfers.append(item)
-          if let message = item.message { errors.append(message) }
-        }
-        succeeded.append(destination)
-        changes.append(FileActionChange(source: source, destination: destination, kind: move ? .move : .copy))
-        break
-      } catch {
-        let typed = error as? FileTransferFailure
-        if typed?.retryRequested == true, hooks.control?.isCancelled != true { continue }
-        let canRetry = typed == nil || typed?.item.outcome == .failed
-        if canRetry, typed?.handled != true, hooks.control?.isCancelled != true, !(error is CancellationError) {
-          let candidate = directory.appendingPathComponent(destinationName)
-          let collision = (try? entryInfo(candidate)) != nil
-          let replacement = !move && collision && isCollision(error) && hooks.control != nil
-            ? try? CopyReplacement(source: input, destination: candidate) : nil
-          let decision = hooks.control?.decide(FileTransferProblem(source: input, destination: candidate, message: error.localizedDescription, propertyLoss: false, collision: collision, canReplace: replacement != nil)) ?? .skip
-          if decision == .replace, let replacement {
-            do {
-              let item = try replacement.copy(hooks: hooks, testTrash: testTrash, trashStore: trashStore, changes: &changes, errors: &errors)
-              transfers.append(item)
-              if let message = item.message { errors.append(message) }
-              succeeded.append(candidate)
-              changes.append(FileActionChange(source: replacement.source, destination: item.destination, kind: .copy))
-            } catch {
-              if let failure = error as? FileTransferFailure { transfers.append(failure.item) }
-              errors.append("\(input.path): \(error.localizedDescription)")
-            }
-            break
+        do {
+          let source = try existingURL(input)
+          if move { try validateModificationSource(source) }
+          let directory = try directoryURL(directory)
+          try rejectDescendant(source, directory: directory)
+          let sameFolder = try sameDirectory(source.deletingLastPathComponent(), directory)
+          if move && sameFolder {
+            transfers.append(FileTransferItem(source: input, destination: source, outcome: .moved, method: .noOp, contentVerified: false, datesVerified: false, recoveryLocations: [], message: nil))
+            succeeded.append(source)
+            return
           }
-          if decision == .keepBoth, collision {
-            for number in 2...10_000 {
-              guard let name = try? numberedName(input, suffix: " (\(number))") else { break }
-              if (try? requireAbsent(directory.appendingPathComponent(name))) != nil { destinationName = name; break }
-            }
-            if destinationName != candidate.lastPathComponent { continue }
+          let destination: URL
+          if sameFolder {
+            destination = try copyBeside(source, in: directory, hooks: hooks, transfers: &transfers)
+            if let message = transfers.last?.message { errors.append(message) }
+          } else {
+            destination = directory.appendingPathComponent(destinationName)
+            let item = try VerifiedTransfer.perform(source, to: destination, move: move, hooks: hooks)
+            transfers.append(item)
+            if let message = item.message { errors.append(message) }
           }
-          if decision == .retry { continue }
-          if decision == .cancel { hooks.control?.cancel() }
+          succeeded.append(destination)
+          changes.append(FileActionChange(source: source, destination: destination, kind: move ? .move : .copy))
+          return
+        } catch {
+          let typed = error as? FileTransferFailure
+          if typed?.retryRequested == true, hooks.control?.isCancelled != true { continue }
+          let canRetry = typed == nil || typed?.item.outcome == .failed
+          if canRetry, typed?.handled != true, hooks.control?.isCancelled != true, !(error is CancellationError) {
+            let candidate = directory.appendingPathComponent(destinationName)
+            let collision = (try? entryInfo(candidate)) != nil
+            let replacement = !move && collision && isCollision(error) && hooks.control != nil
+              ? try? CopyReplacement(source: input, destination: candidate) : nil
+            let decision = hooks.control?.decide(FileTransferProblem(source: input, destination: candidate, message: error.localizedDescription, propertyLoss: false, collision: collision, canReplace: replacement != nil)) ?? .skip
+            if decision == .replace, let replacement {
+              do {
+                let item = try replacement.copy(hooks: hooks, testTrash: testTrash, trashStore: trashStore, changes: &changes, errors: &errors)
+                transfers.append(item)
+                if let message = item.message { errors.append(message) }
+                succeeded.append(candidate)
+                changes.append(FileActionChange(source: replacement.source, destination: item.destination, kind: .copy))
+              } catch {
+                if let failure = error as? FileTransferFailure { transfers.append(failure.item) }
+                errors.append("\(input.path): \(error.localizedDescription)")
+              }
+              return
+            }
+            if decision == .keepBoth, collision {
+              for number in 2...10_000 {
+                guard let name = try? numberedName(input, suffix: " (\(number))") else { break }
+                if (try? requireAbsent(directory.appendingPathComponent(name))) != nil { destinationName = name; break }
+              }
+              if destinationName != candidate.lastPathComponent { continue }
+            }
+            if decision == .retry { continue }
+            if decision == .cancel { hooks.control?.cancel() }
+          }
+          if let failure = error as? FileTransferFailure { transfers.append(failure.item) }
+          else { transfers.append(FileTransferItem(source: input, destination: directory.appendingPathComponent(input.lastPathComponent), outcome: .failed, method: .systemCopy, contentVerified: false, datesVerified: false, recoveryLocations: [], message: error.localizedDescription)) }
+          errors.append("\(input.path): \(error.localizedDescription)")
+          return
         }
-        if let failure = error as? FileTransferFailure { transfers.append(failure.item) }
-        else { transfers.append(FileTransferItem(source: input, destination: directory.appendingPathComponent(input.lastPathComponent), outcome: .failed, method: .systemCopy, contentVerified: false, datesVerified: false, recoveryLocations: [], message: error.localizedDescription)) }
-        errors.append("\(input.path): \(error.localizedDescription)")
-        break
       }
+    }
+
+    // O7a: Batch-optimized path for multi-item transfers with no custom test hooks.
+    // Shares validated parent/dest anchors, ONE staging dir & ONE publish probe, and executes
+    // clean non-colliding loose-file chunks across up to 4 parallel workers while preserving exact output order.
+    if PerfConfig.o7BatchTransferAndTrash && sources.count > 1
+        && hooks.checkpoint == nil && hooks.copy == nil && hooks.exclusiveRename == nil
+        && hooks.restoreDates == nil && !hooks.forceCopyMove && !hooks.descriptorCopy
+        && !hooks.nativeCopy.synchronizedMetadata,
+       let validatedDir = try? directoryURL(directory),
+       let batch = try? VerifiedTransfer.BatchContext(destinationURL: validatedDir) {
+      defer { batch.cleanup() }
+      let modValidator = ModificationSourceValidator()
+      let canFastCopy = !move && !batch.destAnchor.usesSidecars && hooks.control?.serverSideCopy == nil
+      var sharedStage: TransferAnchor? = nil
+      var stageInitialized = false
+      var stageUsable = false
+
+      struct FastItem {
+        let input: URL
+        let source: URL
+        let srcAnchor: TransferAnchor
+        let srcName: String
+        let destName: String
+        let destURL: URL
       }
+
+      enum FastOutcome {
+        case moved(String)
+        case copied(FileTransferItem, String)
+        case cancelled
+        case fallback
+      }
+
+      succeeded.reserveCapacity(sources.count)
+      changes.reserveCapacity(sources.count)
+      transfers.reserveCapacity(sources.count)
+
+      var cursor = 0
+      outer: while cursor < sources.count {
+        if hooks.control?.isCancelled == true {
+          if errors.isEmpty { errors.append(NL("已取消")) }
+          break outer
+        }
+
+        var chunk: [FastItem] = []
+        if move || canFastCopy {
+          if !move && !stageInitialized {
+            stageInitialized = true
+            if let (st, direct) = try? batch.ensureSharedStage(hooks: hooks), !direct {
+              sharedStage = st
+              stageUsable = true
+            }
+          }
+          if move || stageUsable {
+            if (try? batch.destAnchor.validate()) != nil {
+              var chunkNames = Set<String>()
+              chunkNames.reserveCapacity(128)
+              chunk.reserveCapacity(128)
+              while cursor < sources.count && chunk.count < 128 {
+                let input = sources[cursor]
+                if seen.contains(input) {
+                  cursor += 1
+                  continue
+                }
+                guard let source = try? validatedURL(input),
+                      let srcAnchor = try? batch.sourceAnchor(for: source.deletingLastPathComponent()),
+                      !srcAnchor.original.sameObject(batch.destAnchor.original) else { break }
+                if !move && srcAnchor.usesSidecars { break }
+                let name = source.lastPathComponent
+                var srcSt = stat()
+                guard fstatat(srcAnchor.fd.raw, name, &srcSt, AT_SYMLINK_NOFOLLOW) == 0 else { break }
+                let ftype = srcSt.st_mode & S_IFMT
+                if move {
+                  guard ftype == S_IFREG || ftype == S_IFLNK else { break }
+                  guard (try? modValidator.validate(source)) != nil else { break }
+                } else {
+                  guard ftype == S_IFREG else { break }
+                }
+                let folded = name.lowercased()
+                guard !chunkNames.contains(folded) else { break }
+                var dstSt = stat()
+                guard fstatat(batch.destAnchor.fd.raw, name, &dstSt, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT else { break }
+                seen.insert(input)
+                chunkNames.insert(folded)
+                chunk.append(FastItem(
+                  input: input, source: source, srcAnchor: srcAnchor,
+                  srcName: name, destName: name, destURL: validatedDir.appendingPathComponent(name)
+                ))
+                cursor += 1
+              }
+            }
+          }
+        }
+
+        if !chunk.isEmpty {
+          // Validate unique source anchors once per chunk
+          var validatedParents = Set<ObjectIdentifier>()
+          var anchorsOK = true
+          for item in chunk {
+            let oid = ObjectIdentifier(item.srcAnchor)
+            if validatedParents.insert(oid).inserted {
+              if (try? item.srcAnchor.validate()) == nil { anchorsOK = false; break }
+            }
+          }
+          if !anchorsOK {
+            for item in chunk {
+              if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break outer }
+              processSequential(item.input)
+            }
+            continue outer
+          }
+
+          var outcomes = [FastOutcome](repeating: .fallback, count: chunk.count)
+          let payloadNames: [String] = move ? [] : chunk.map { _ in batch.nextPayloadName() }
+          let stageRef = sharedStage
+          let controlRef = hooks.control
+
+          let runOne: (Int) -> FastOutcome = { i in
+            if controlRef?.isCancelled == true { return .cancelled }
+            let item = chunk[i]
+            if move {
+              if renameatx_np(item.srcAnchor.fd.raw, item.srcName, batch.destAnchor.fd.raw, item.destName, UInt32(RENAME_EXCL)) == 0 {
+                var dstSt = stat()
+                let id: String
+                if fstatat(batch.destAnchor.fd.raw, item.destName, &dstSt, AT_SYMLINK_NOFOLLOW) == 0 {
+                  id = Self.identityFromStat(dstSt)
+                } else {
+                  id = (try? Self.identity(item.destURL)) ?? ""
+                }
+                return .moved(id)
+              }
+              return .fallback
+            } else {
+              guard let stageRef else { return .fallback }
+              do {
+                let (transferItem, destId) = try VerifiedTransfer.performFastLooseFileCopy(
+                  sourceParent: item.srcAnchor, sourceName: item.srcName, sourceURL: item.source,
+                  destAnchor: batch.destAnchor, destName: item.destName, destURL: item.destURL,
+                  stage: stageRef, payloadName: payloadNames[i], control: controlRef
+                )
+                return .copied(transferItem, destId)
+              } catch is CancellationError {
+                return .cancelled
+              } catch {
+                return .fallback
+              }
+            }
+          }
+
+          if chunk.count >= 8 {
+            let lock = NSLock()
+            var nextIdx = 0
+            let workers = min(4, chunk.count)
+            outcomes.withUnsafeMutableBufferPointer { buf in
+              let base = buf.baseAddress!
+              DispatchQueue.concurrentPerform(iterations: workers) { _ in
+                while true {
+                  lock.lock()
+                  if nextIdx >= chunk.count { lock.unlock(); return }
+                  let start = nextIdx
+                  let end = min(nextIdx + 16, chunk.count)
+                  nextIdx = end
+                  lock.unlock()
+                  for i in start..<end {
+                    base[i] = runOne(i)
+                  }
+                }
+              }
+            }
+          } else {
+            for i in 0..<chunk.count { outcomes[i] = runOne(i) }
+          }
+
+          for i in 0..<chunk.count {
+            let item = chunk[i]
+            switch outcomes[i] {
+            case .moved(let destId):
+              transfers.append(FileTransferItem(source: item.input, destination: item.destURL, outcome: .moved, method: .rename, contentVerified: false, datesVerified: false, recoveryLocations: [], message: nil))
+              succeeded.append(item.destURL)
+              changes.append(FileActionChange(source: item.source, destination: item.destURL, kind: .move, destinationIdentity: destId.isEmpty ? nil : destId))
+            case .copied(let transferItem, let destId):
+              transfers.append(transferItem)
+              if let msg = transferItem.message { errors.append(msg) }
+              succeeded.append(item.destURL)
+              changes.append(FileActionChange(source: item.source, destination: item.destURL, kind: .copy, destinationIdentity: destId))
+            case .cancelled:
+              if errors.isEmpty { errors.append(NL("已取消")) }
+              break outer
+            case .fallback:
+              if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break outer }
+              processSequential(item.input)
+            }
+          }
+          continue outer
+        }
+
+        // Single non-fast-path item handled by exact original sequential logic
+        let input = sources[cursor]
+        cursor += 1
+        if seen.insert(input).inserted {
+          processSequential(input)
+        }
+      }
+      return FileActionResult(succeeded: succeeded, errors: errors, changes: changes, transfers: transfers)
+    }
+
+    for input in sources where seen.insert(input).inserted {
+      if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break }
+      processSequential(input)
     }
     return FileActionResult(succeeded: succeeded, errors: errors, changes: changes, transfers: transfers)
   }
@@ -517,6 +779,166 @@ public enum FileActions {
     var succeeded: [URL] = []
     var errors: [String] = []
     var changes: [FileActionChange] = []
+
+    if PerfConfig.o7BatchTransferAndTrash && sources.count > 1 {
+      let modValidator = ModificationSourceValidator()
+      if let testTrash,
+         let trashDirURL = try? directoryURL(testTrash),
+         let trashAnchor = try? TransferAnchor(trashDirURL) {
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let trashPath = trashAnchor.url.path
+        let prefix = temporary.path.hasSuffix("/") ? temporary.path : temporary.path + "/"
+        if trashPath.hasPrefix(prefix) {
+          let relative = String(trashPath.dropFirst(prefix.count)).split(separator: "/")
+          if relative.count >= 2 {
+            let fixturePrefix = prefix + relative[0] + "/"
+            var parentCache: [String: (anchor: TransferAnchor, inFixture: Bool)] = [:]
+
+            func cachedParent(for parentURL: URL) -> (anchor: TransferAnchor, inFixture: Bool)? {
+              let key = parentURL.path
+              if let hit = parentCache[key] { return hit }
+              guard let anchor = try? TransferAnchor(parentURL) else { return nil }
+              let p = anchor.url.path
+              let inFixture = p.hasPrefix(fixturePrefix) || (p + "/") == fixturePrefix
+              if parentCache.count >= 64 { parentCache.removeAll(keepingCapacity: true) }
+              parentCache[key] = (anchor, inFixture)
+              return (anchor, inFixture)
+            }
+
+            func processSequentialTrash(_ input: URL) {
+              do {
+                let source = try existingURL(input)
+                try modValidator.validate(source)
+                let directory = try testTrashDirectory(testTrash, source: source)
+                try rejectDescendant(source, directory: directory)
+                let destination = try moveToTestTrash(source, directory: directory)
+                succeeded.append(destination)
+                changes.append(FileActionChange(source: source, destination: destination, kind: .trash))
+              } catch {
+                errors.append("\(input.path): \(error.localizedDescription)")
+              }
+            }
+
+            struct FastTrashItem {
+              let input: URL
+              let source: URL
+              let srcAnchor: TransferAnchor
+              let name: String
+              let destination: URL
+            }
+
+            succeeded.reserveCapacity(sources.count)
+            changes.reserveCapacity(sources.count)
+
+            var cursor = 0
+            while cursor < sources.count {
+              var chunk: [FastTrashItem] = []
+              if (try? trashAnchor.validate()) != nil {
+                var chunkNames = Set<String>()
+                chunkNames.reserveCapacity(128)
+                chunk.reserveCapacity(128)
+                while cursor < sources.count && chunk.count < 128 {
+                  let input = sources[cursor]
+                  guard let source = try? validatedURL(input),
+                        let parentInfo = cachedParent(for: source.deletingLastPathComponent()),
+                        parentInfo.inFixture,
+                        !parentInfo.anchor.original.sameObject(trashAnchor.original) else { break }
+                  let name = source.lastPathComponent
+                  var srcSt = stat()
+                  guard fstatat(parentInfo.anchor.fd.raw, name, &srcSt, AT_SYMLINK_NOFOLLOW) == 0 else { break }
+                  let ftype = srcSt.st_mode & S_IFMT
+                  guard ftype == S_IFREG || ftype == S_IFLNK else { break }
+                  guard (try? modValidator.validate(source)) != nil else { break }
+                  let folded = name.lowercased()
+                  guard !chunkNames.contains(folded) else { break }
+                  var dstSt = stat()
+                  guard fstatat(trashAnchor.fd.raw, name, &dstSt, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT else { break }
+                  chunkNames.insert(folded)
+                  chunk.append(FastTrashItem(
+                    input: input, source: source, srcAnchor: parentInfo.anchor,
+                    name: name, destination: trashDirURL.appendingPathComponent(name)
+                  ))
+                  cursor += 1
+                }
+              }
+
+              if !chunk.isEmpty {
+                var outcomes = [String?](repeating: nil, count: chunk.count)
+                let moveOne: (Int) -> String? = { i in
+                  let item = chunk[i]
+                  if renameatx_np(item.srcAnchor.fd.raw, item.name, trashAnchor.fd.raw, item.name, UInt32(RENAME_EXCL)) == 0 {
+                    var st = stat()
+                    if fstatat(trashAnchor.fd.raw, item.name, &st, AT_SYMLINK_NOFOLLOW) == 0 {
+                      return Self.identityFromStat(st)
+                    }
+                    return (try? Self.identity(item.destination)) ?? ""
+                  }
+                  return nil
+                }
+                if chunk.count >= 8 {
+                  let lock = NSLock()
+                  var nextIdx = 0
+                  let workers = min(4, chunk.count)
+                  outcomes.withUnsafeMutableBufferPointer { buf in
+                    let base = buf.baseAddress!
+                    DispatchQueue.concurrentPerform(iterations: workers) { _ in
+                      while true {
+                        lock.lock()
+                        if nextIdx >= chunk.count { lock.unlock(); return }
+                        let start = nextIdx
+                        let end = min(nextIdx + 16, chunk.count)
+                        nextIdx = end
+                        lock.unlock()
+                        for i in start..<end { base[i] = moveOne(i) }
+                      }
+                    }
+                  }
+                } else {
+                  for i in 0..<chunk.count { outcomes[i] = moveOne(i) }
+                }
+
+                for i in 0..<chunk.count {
+                  let item = chunk[i]
+                  if let destId = outcomes[i] {
+                    succeeded.append(item.destination)
+                    changes.append(FileActionChange(source: item.source, destination: item.destination, kind: .trash, destinationIdentity: destId.isEmpty ? nil : destId))
+                  } else {
+                    processSequentialTrash(item.input)
+                  }
+                }
+                continue
+              }
+
+              processSequentialTrash(sources[cursor])
+              cursor += 1
+            }
+            return FileActionResult(succeeded: succeeded, errors: errors, changes: changes)
+          }
+        }
+      } else if testTrash == nil {
+        // Real system Trash: preserve FileManager.trashItem semantics while using cached protected-path validator.
+        for input in sources {
+          do {
+            let source = try existingURL(input)
+            try modValidator.validate(source)
+            var resultingURL: NSURL?
+            try FileManager.default.trashItem(at: source, resultingItemURL: &resultingURL)
+            guard let resultingURL else {
+              succeeded.append(source)
+              errors.append("\(source.path) was moved to Trash, but macOS did not return its location. Automatic undo is unavailable.")
+              continue
+            }
+            let destination = resultingURL as URL
+            succeeded.append(destination)
+            changes.append(FileActionChange(source: source, destination: destination, kind: .trash))
+          } catch {
+            errors.append("\(input.path): \(error.localizedDescription)")
+          }
+        }
+        return FileActionResult(succeeded: succeeded, errors: errors, changes: changes)
+      }
+    }
+
     for input in sources {
       do {
         let source = try existingURL(input)

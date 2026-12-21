@@ -1,5 +1,10 @@
 import AppKit
+import Darwin
 import ExplorerCore
+import ImageIO
+import PDFKit
+import QuickLookThumbnailing
+import UniformTypeIdentifiers
 
 final class NativeIconService {
   private var process: Process?
@@ -49,4 +54,310 @@ final class NativeIconService {
     let callbacks = requests.values; requests.removeAll(); callbacks.forEach { $0(nil) }
   }
   deinit { output?.readabilityHandler = nil; try? input?.close(); process?.terminate() }
+}
+
+/// O4: Native in-process icon & thumbnail renderer eliminating external subprocess IPC,
+/// PNG compression, Base64 encoding, and main-thread JSON/PNG decoding.
+enum NativeInProcessIconRenderer {
+  private static let renderQueue = DispatchQueue(
+    label: "local.macexplorer.native-icon-render",
+    qos: .userInitiated,
+    attributes: .concurrent
+  )
+  private static let officeExtensions: Set<String> = ["doc", "docx", "xls", "xlsx", "ppt", "pptx"]
+  private static let imageExtensions: Set<String> = [
+    "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tif", "tiff", "bmp", "ico", "icns",
+    "avif", "jxl", "jp2", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
+  ]
+  private static let bindingLock = NSLock()
+  private static var defaultAppByExt: [String: String] = [:]
+
+  static func invalidateExtensionBindings() {
+    bindingLock.lock()
+    defaultAppByExt.removeAll(keepingCapacity: true)
+    bindingLock.unlock()
+  }
+
+  /// Fast per-file default-application signature without LaunchServices XPC on normal files.
+  /// Uses a single kernel VFS getxattr check for per-file OpenWith overrides; regular files
+  /// share a cached extension-level binding refreshed on window focus return.
+  static func bindingSignature(for path: String, extLower: String) -> String {
+    var stackBuf = [UInt8](repeating: 0, count: 256)
+    let len = path.withCString { cPath in
+      stackBuf.withUnsafeMutableBytes { buf in
+        getxattr(cPath, "com.apple.LaunchServices.OpenWith", buf.baseAddress, buf.count, 0, XATTR_NOFOLLOW)
+      }
+    }
+    if len > 0 {
+      var hash: UInt64 = 14695981039346656037
+      let count = min(len, stackBuf.count)
+      for i in 0..<count {
+        hash ^= UInt64(stackBuf[i])
+        hash &*= 1099511628211
+      }
+      if len > stackBuf.count {
+        var heapBuf = [UInt8](repeating: 0, count: len)
+        let full = path.withCString { cPath in
+          heapBuf.withUnsafeMutableBytes { buf in
+            getxattr(cPath, "com.apple.LaunchServices.OpenWith", buf.baseAddress, buf.count, 0, XATTR_NOFOLLOW)
+          }
+        }
+        if full > 0 {
+          hash = 14695981039346656037
+          for i in 0..<full {
+            hash ^= UInt64(heapBuf[i])
+            hash &*= 1099511628211
+          }
+        }
+      }
+      return "x:\(String(hash, radix: 16))"
+    }
+
+    if extLower.isEmpty { return "d:" }
+    bindingLock.lock()
+    if let cached = defaultAppByExt[extLower] {
+      bindingLock.unlock()
+      return cached
+    }
+    bindingLock.unlock()
+
+    let appPath: String
+    if let uti = UTType(filenameExtension: extLower),
+       let appURL = NSWorkspace.shared.urlForApplication(toOpen: uti) {
+      appPath = appURL.path
+    } else {
+      appPath = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: path))?.path ?? ""
+    }
+    let sig = "d:\(appPath)"
+    bindingLock.lock()
+    defaultAppByExt[extLower] = sig
+    bindingLock.unlock()
+    return sig
+  }
+
+  /// Whether this file has per-file visual content (photo, PDF, Office doc, app bundle, symlink)
+  /// rather than a shared file-type icon.
+  static func needsPerFileRender(extLower: String, isPackage: Bool, isSymbolicLink: Bool) -> Bool {
+    if isPackage || isSymbolicLink { return true }
+    if extLower == "pdf" || officeExtensions.contains(extLower) || imageExtensions.contains(extLower) {
+      return true
+    }
+    return false
+  }
+
+  static func renderAsync(path: String, extLower: String, pixels: Int, completion: @escaping (NSImage) -> Void) {
+    let clamped = min(512, max(32, pixels))
+    if officeExtensions.contains(extLower) {
+      let url = URL(fileURLWithPath: path)
+      let request = QLThumbnailGenerator.Request(
+        fileAt: url,
+        size: CGSize(width: clamped, height: clamped),
+        scale: 1,
+        representationTypes: .thumbnail
+      )
+      let lock = NSLock()
+      var finished = false
+      QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, _ in
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        finished = true
+        lock.unlock()
+        let thumb = representation?.type == .thumbnail ? representation?.nsImage : nil
+        renderQueue.async {
+          let image = renderSync(path: path, extLower: extLower, pixels: clamped, officeThumbnail: thumb)
+          DispatchQueue.main.async { completion(image) }
+        }
+      }
+      renderQueue.asyncAfter(deadline: .now() + 8) {
+        lock.lock()
+        guard !finished else { lock.unlock(); return }
+        finished = true
+        lock.unlock()
+        QLThumbnailGenerator.shared.cancel(request)
+        let image = renderSync(path: path, extLower: extLower, pixels: clamped, officeThumbnail: nil)
+        DispatchQueue.main.async { completion(image) }
+      }
+      return
+    }
+
+    renderQueue.async {
+      let image = renderSync(path: path, extLower: extLower, pixels: clamped, officeThumbnail: nil)
+      DispatchQueue.main.async { completion(image) }
+    }
+  }
+
+  private static func imageThumbnail(path: String, extLower: String, pixels: Int) -> CGImage? {
+    guard imageExtensions.contains(extLower) else { return nil }
+    let url = URL(fileURLWithPath: path)
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+      return nil
+    }
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: pixels,
+    ] as CFDictionary)
+  }
+
+  private static func renderSync(path: String, extLower: String, pixels: Int, officeThumbnail: NSImage?) -> NSImage {
+    autoreleasepool {
+      let url = URL(fileURLWithPath: path)
+      let isPDF = extLower == "pdf"
+      var thumbnailImage: NSImage? = officeThumbnail
+      var thumbnailCG: CGImage? = nil
+
+      if thumbnailImage == nil {
+        if isPDF {
+          if let document = PDFDocument(url: url), !document.isLocked, let page = document.page(at: 0) {
+            thumbnailImage = page.thumbnail(of: NSSize(width: pixels, height: pixels), for: .cropBox)
+          }
+        } else if let cg = imageThumbnail(path: path, extLower: extLower, pixels: pixels) {
+          thumbnailCG = cg
+        }
+      }
+
+      let hasThumb = thumbnailCG != nil || thumbnailImage != nil
+      guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let ctx = CGContext(
+              data: nil,
+              width: pixels,
+              height: pixels,
+              bitsPerComponent: 8,
+              bytesPerRow: pixels * 4,
+              space: colorSpace,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+        return NSWorkspace.shared.icon(forFile: path)
+      }
+
+      ctx.interpolationQuality = .high
+      let bounds = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+      ctx.clear(bounds)
+
+      if let cg = thumbnailCG {
+        let scale = min(bounds.width / CGFloat(cg.width), bounds.height / CGFloat(cg.height))
+        let w = CGFloat(cg.width) * scale
+        let h = CGFloat(cg.height) * scale
+        let rect = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+        ctx.draw(cg, in: rect)
+      } else {
+        let icon = thumbnailImage ?? NSWorkspace.shared.icon(forFile: path)
+        var imageBounds = bounds
+        if thumbnailImage != nil && icon.size.width > 0 && icon.size.height > 0 {
+          let scale = min(bounds.width / icon.size.width, bounds.height / icon.size.height)
+          let w = icon.size.width * scale
+          let h = icon.size.height * scale
+          imageBounds = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+        }
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        nsCtx.imageInterpolation = .high
+        if officeThumbnail != nil {
+          NSColor.white.setFill()
+          imageBounds.fill()
+          NSColor(white: 0.72, alpha: 1).setStroke()
+          let outline = NSBezierPath(rect: imageBounds.insetBy(dx: 0.5, dy: 0.5))
+          outline.lineWidth = 1
+          outline.stroke()
+        }
+        icon.draw(in: imageBounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+        NSGraphicsContext.restoreGraphicsState()
+      }
+
+      if hasThumb, let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) {
+        let badgeSize = CGFloat(pixels) * 0.34
+        let badgeRect = CGRect(x: CGFloat(pixels) - badgeSize, y: 0, width: badgeSize, height: badgeSize)
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        NSWorkspace.shared.icon(forFile: appURL.path).draw(
+          in: badgeRect, from: .zero, operation: .sourceOver, fraction: 1,
+          respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high]
+        )
+        NSGraphicsContext.restoreGraphicsState()
+      }
+
+      if !hasThumb, let dataPtr = ctx.data {
+        stripShadowInPlace(data: dataPtr.assumingMemoryBound(to: UInt8.self), pixels: pixels, bytesPerRow: ctx.bytesPerRow)
+      }
+
+      guard let outCG = ctx.makeImage() else {
+        return NSWorkspace.shared.icon(forFile: path)
+      }
+      return NSImage(cgImage: outCG, size: NSSize(width: pixels, height: pixels))
+    }
+  }
+
+  /// Fast single-allocation shadow attenuation matching legacy file-icon visual style.
+  private static func stripShadowInPlace(data: UnsafeMutablePointer<UInt8>, pixels: Int, bytesPerRow: Int) {
+    let total = pixels * pixels
+    var minX = pixels, minY = pixels, maxX = -1, maxY = -1
+    let p32 = UnsafeRawPointer(data).assumingMemoryBound(to: UInt32.self)
+    for y in 0..<pixels {
+      let rowBase = y * pixels
+      for x in 0..<pixels {
+        let px = p32[rowBase &+ x]
+        let a = px >> 24
+        if a > 127 {
+          if x < minX { minX = x }
+          if x > maxX { maxX = x }
+          if y < minY { minY = y }
+          if y > maxY { maxY = y }
+        }
+      }
+    }
+    if maxX < 0 { return }
+    var shadowPixels = 0
+    let threshold = max(12, total / 300)
+    outer: for y in 0..<pixels {
+      let rowBase = y * pixels
+      let inY = y >= minY && y <= maxY
+      for x in 0..<pixels {
+        if inY && x >= minX && x <= maxX { continue }
+        let px = p32[rowBase &+ x]
+        let a = Int(px >> 24)
+        if a <= 12 || a > 127 { continue }
+        let r = Int(px & 0xFF)
+        let g = Int((px >> 8) & 0xFF)
+        let b = Int((px >> 16) & 0xFF)
+        let hi = max(r, max(g, b))
+        let lo = min(r, min(g, b))
+        if hi &- lo <= 18 {
+          shadowPixels &+= 1
+          if shadowPixels >= threshold { break outer }
+        }
+      }
+    }
+    if shadowPixels < threshold { return }
+
+    let w = maxX - minX + 1
+    let h = maxY - minY + 1
+    let dx = (pixels - w) / 2 - minX
+    let dy = (pixels - h) / 2 - minY
+    var copy = [UInt8](repeating: 0, count: pixels * bytesPerRow)
+    copy.withUnsafeMutableBytes { dstBuf in
+      let dst = dstBuf.baseAddress!.assumingMemoryBound(to: UInt8.self)
+      for y in 0..<pixels {
+        let ny = y + dy
+        if ny < 0 || ny >= pixels { continue }
+        let srow = data + y * bytesPerRow
+        let drow = dst + ny * bytesPerRow
+        for x in 0..<pixels {
+          let nx = x + dx
+          if nx < 0 || nx >= pixels { continue }
+          let s = srow + x * 4
+          let d = drow + nx * 4
+          let alpha = Int(s[3])
+          let maxc = max(Int(s[0]), max(Int(s[1]), Int(s[2])))
+          if alpha < 100 && maxc * 3 <= alpha * 2 {
+            d[0] = s[0] >> 2; d[1] = s[1] >> 2; d[2] = s[2] >> 2; d[3] = s[3] >> 2
+          } else {
+            d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]
+          }
+        }
+      }
+      memcpy(data, dst, pixels * bytesPerRow)
+    }
+  }
 }
