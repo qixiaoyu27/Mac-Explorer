@@ -118,7 +118,7 @@ Mac Explorer 未經 Apple 公證。輸入 `y` 確認後，[安裝指令稿](http
 
 ## 參與專案
 
-[回報問題](https://github.com/qixiaoyu27/Mac-Explorer/issues)時，請附上應用程式版本、macOS 版本與重現步驟，並隱去私人路徑。歡迎參與[開發與測試](native/README.md)，提交前請閱讀[貢獻指南](AGENTS.md)。
+[回報問題或提出建議](https://github.com/qixiaoyu27/Mac-Explorer/issues/new/choose) · [貢獻指南](CONTRIBUTING.md) · [本機建置與測試](native/README.md)
 
 ### 版本策略
 

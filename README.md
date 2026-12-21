@@ -118,7 +118,7 @@ Mac Explorer 未经 Apple 公证。输入 `y` 确认后，[安装脚本](https:/
 
 ## 参与项目
 
-[提交问题](https://github.com/qixiaoyu27/Mac-Explorer/issues)时，请附上应用版本、macOS 版本和复现步骤，并隐去私人路径。欢迎参与[开发与测试](native/README.md)，提交前请阅读[贡献约定](AGENTS.md)。
+[报告问题或提出建议](https://github.com/qixiaoyu27/Mac-Explorer/issues/new/choose) · [贡献指南](CONTRIBUTING.md) · [本地构建与测试](native/README.md)
 
 ### 版本策略
 

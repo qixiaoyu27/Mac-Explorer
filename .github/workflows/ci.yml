@@ -1,0 +1,40 @@
+name: Native CI
+
+on:
+  push:
+    branches: [main, '性能优化']
+  pull_request:
+    branches: [main, '性能优化']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Build, localization and headless UI
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check translations
+        run: python3 -I native/scripts/check-localization.py
+      - name: Build native app
+        run: python3 -I native/scripts/build.py
+      - name: Check navigation without displaying windows
+        run: python3 -I native/scripts/smoke.py --validation
+
+  core:
+    name: ExplorerCore regression tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I native/scripts/check-core.py

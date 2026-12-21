@@ -1,0 +1,32 @@
+name: 功能建议 / Feature request
+description: 描述希望改善的工作流程。Suggest a change to a file management workflow.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议，每个 Issue 聚焦一个需求。截图和示例请隐去个人信息。
+        Search existing requests first. Keep one request per issue and redact personal information.
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / Use case
+      description: 你想完成什么？哪一步不方便？What are you trying to do, and where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的操作和结果 / Proposed behavior
+      description: 用一个例子说明改动后会怎样。Show how the new workflow would work with an example.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有解决方法 / Current workaround
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充资料 / Additional context
+      description: 可附截图、参考链接或需要兼容的操作。Screenshots, references or compatibility needs are welcome.

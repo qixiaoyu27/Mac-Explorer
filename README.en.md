@@ -118,7 +118,7 @@ In a separate browsing test, reading a directory with 10,000 entries went from *
 
 ## Contributing
 
-When [reporting a problem](https://github.com/qixiaoyu27/Mac-Explorer/issues), include your app and macOS versions and steps to reproduce it. Redact private paths. For code and test contributions, see the [development guide](native/README.md) and [contribution guidelines](AGENTS.md).
+[Report a bug or request a feature](https://github.com/qixiaoyu27/Mac-Explorer/issues/new/choose) · [Contributing guide](CONTRIBUTING.md#english) · [Build and test locally](native/README.md)
 
 ### Versioning
 
