@@ -979,7 +979,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       Task { @MainActor [weak self] in _ = await self?.pinFolders(urls, at: index) }; return !urls.isEmpty
     }
     if target.absoluteString == "explorer://trash" {
-      return moveToTrash(sidebarTrashSources(info), updateSelection: false)
+      return moveToTrash(sidebarTrashSources(info), from: .sidebarDrop)
     }
     if target.absoluteString == "explorer://airdrop" {
       let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -2356,10 +2356,12 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private var deletionTitle: String { NL("删除") }
   private func trashSelected() {
     guard !viewingTrash else { return }
-    _ = moveToTrash(selectedEntries().map(\.url), updateSelection: true)
+    _ = moveToTrash(selectedEntries().map(\.url), from: .selection)
   }
 
-  private func moveToTrash(_ sources: [URL], updateSelection: Bool) -> Bool {
+  private enum TrashRequest { case selection, sidebarDrop }
+
+  private func moveToTrash(_ sources: [URL], from request: TrashRequest) -> Bool {
     guard !busy, !sources.isEmpty, let window = view.window else { return false }
     let origin = tabs[activeTab].id, originDirectory = directory
     let perform: ([PreparedDeletion]) -> Void = { [weak self, weak window] plans in
@@ -2374,7 +2376,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
           if self.clipboard.isEmpty { self.isCut = false }
           if !removed.isEmpty { self.writeClipboard() }
         }
-        if updateSelection, let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
+        if request == .selection, let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
           self.recordOperationSelection(Set(sources.filter { !removed.contains($0.path) }.map(\.path)), tab: index)
         }
       }) {
@@ -2412,6 +2414,9 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       do {
         let plans = try await Task.detached { try prepare(sources) }.value
         guard plans.allSatisfy({ $0.volume == .local }) else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTSUP), userInfo: [NSLocalizedDescriptionKey: NL("暂不支持删除网络项目。")]) }
+        if request == .sidebarDrop, plans.contains(where: \.isTrashItem) {
+          throw NSError(domain: "NativeRecycle", code: 1, userInfo: [NSLocalizedDescriptionKey: NL("无法将项目移到回收站。")])
+        }
         guard let self else { return }; self.busy = false
         guard let window, !self.stopped, self.tabs[self.activeTab].id == origin, self.directory == originDirectory else { self.updateStatus(); return }
         self.updateStatus()

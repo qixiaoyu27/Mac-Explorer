@@ -161,7 +161,7 @@ import ObjectiveC
     try check(browser.lastError == nil && duplicate != nil && (try Data(contentsOf: duplicate!.url)) == Data("existing".utf8), "Same-directory copying creates a numbered duplicate")
     try fm.removeItem(at: duplicate!.url)
     board.clearContents(); board.writeObjects([file as NSURL])
-    let trash = root.appendingPathComponent("trash")
+    let trash = root.appendingPathComponent(".Trash")
     try fm.createDirectory(at: trash, withIntermediateDirectories: false)
     browser.testTrashDirectory = trash
     defaults.set(true, forKey: "skipTrashConfirmation")
@@ -182,6 +182,22 @@ import ObjectiveC
     browser.undoFiles()
     try await until { !browser.busy && !browser.loading && fm.fileExists(atPath: discard.path) }
     try check(try Data(contentsOf: discard) == Data("recoverable".utf8) && !fm.fileExists(atPath: recycled.path), "Undo restores the dragged file intact")
+
+    let alias = source.appendingPathComponent("trash-alias"), prior = trash.appendingPathComponent("prior.txt")
+    try fm.createSymbolicLink(at: alias, withDestinationURL: trash)
+    try Data("prior".utf8).write(to: prior)
+    board.clearContents(); board.writeObjects([discard as NSURL, alias.appendingPathComponent("prior.txt") as NSURL])
+    guard let currentTrash = browser.sidebarDocument.subviews.compactMap({ $0 as? ExplorerSidebarRow }).first(where: { $0.accessibilityLabel() == NL("回收站") }) else {
+      throw NativeSmoke.Failure(description: "Missing sidebar recycle bin after undo")
+    }
+    let mixed = TransferUIDrag(view: currentTrash, board: board, point: NSPoint(x: 45, y: 18))
+    mixed.draggingSourceOperationMask = .move
+    _ = currentTrash.performDragOperation(mixed)
+    try await until { !browser.busy && !browser.loading }
+    try check(fm.fileExists(atPath: discard.path) && fm.fileExists(atPath: prior.path) &&
+              (try Data(contentsOf: discard)) == Data("recoverable".utf8) && (try Data(contentsOf: prior)) == Data("prior".utf8) &&
+              !fm.fileExists(atPath: recycled.path), "Reject the whole drop when a parent symlink leads into Trash")
+    try fm.removeItem(at: alias); try fm.removeItem(at: prior)
 
     for action in ["skip", "sheet-cancel", "escape", "cancel", "close", "keep-both", "retry", "replace"] {
       fputs("Collision fixture: \(action)\n", stderr)
