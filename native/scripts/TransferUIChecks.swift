@@ -134,6 +134,17 @@ import ObjectiveC
       try fm.removeItem(at: moved)
     }
     board.clearContents(); board.writeObjects([target as NSURL])
+    browser.togglePin(target)
+    guard let sidebar = browser.sidebarDocument.subviews.compactMap({ $0 as? ExplorerSidebarRow }).first(where: { $0.placePath == target.path }) else {
+      throw NativeSmoke.Failure(description: "Missing pinned transfer destination")
+    }
+    let centre = TransferUIDrag(view: sidebar, board: board, point: NSPoint(x: 45, y: 18))
+    try check(sidebar.draggingEntered(centre).isEmpty && !sidebar.fileDropHovered, "Self-drop stays unhighlighted")
+    board.clearContents(); board.writeObjects([file as NSURL])
+    try check(!sidebar.draggingUpdated(centre).isEmpty && sidebar.fileDropHovered, "Sidebar highlights a valid file destination")
+    sidebar.draggingExited(centre)
+    try check(!sidebar.fileDropHovered, "Sidebar clears highlight on exit")
+    board.clearContents(); board.writeObjects([target as NSURL])
     let tab = browser.tabsDocument.subviews.compactMap { $0 as? ExplorerTabView }.first!
     let tabDrag = TransferUIDrag(view: tab, board: board, point: .zero)
     try check(tab.draggingEntered(tabDrag).isEmpty && !tab.performDragOperation(tabDrag), "Folder tabs reject their own folder without starting a transfer")
@@ -153,6 +164,25 @@ import ObjectiveC
     let trash = root.appendingPathComponent("trash")
     try fm.createDirectory(at: trash, withIntermediateDirectories: false)
     browser.testTrashDirectory = trash
+    defaults.set(true, forKey: "skipTrashConfirmation")
+    let discard = source.appendingPathComponent("discard.txt")
+    try Data("recoverable".utf8).write(to: discard)
+    board.clearContents(); board.writeObjects([discard as NSURL])
+    guard let trashRow = browser.sidebarDocument.subviews.compactMap({ $0 as? ExplorerSidebarRow }).first(where: { $0.accessibilityLabel() == NL("回收站") }) else {
+      throw NativeSmoke.Failure(description: "Missing sidebar recycle bin")
+    }
+    let trashDrag = TransferUIDrag(view: trashRow, board: board, point: NSPoint(x: 45, y: 18))
+    try check(trashRow.draggingEntered(trashDrag).isEmpty && !trashRow.fileDropHovered, "Recycle bin rejects copy-only drags")
+    trashDrag.draggingSourceOperationMask = .move
+    try check(trashRow.draggingUpdated(trashDrag) == .move && trashRow.fileDropHovered, "Recycle bin highlights movable files")
+    try check(trashRow.performDragOperation(trashDrag) && !trashRow.fileDropHovered, "Recycle bin accepts the drop and clears highlighting")
+    let recycled = trash.appendingPathComponent(discard.lastPathComponent)
+    try await until { !browser.busy && !browser.loading && fm.fileExists(atPath: recycled.path) }
+    try check(!fm.fileExists(atPath: discard.path) && fm.fileExists(atPath: file.path), "Drop recycles only the dragged file")
+    browser.undoFiles()
+    try await until { !browser.busy && !browser.loading && fm.fileExists(atPath: discard.path) }
+    try check(try Data(contentsOf: discard) == Data("recoverable".utf8) && !fm.fileExists(atPath: recycled.path), "Undo restores the dragged file intact")
+
     for action in ["skip", "sheet-cancel", "escape", "cancel", "close", "keep-both", "retry", "replace"] {
       fputs("Collision fixture: \(action)\n", stderr)
       if action == "replace" { try Data("replace-original".utf8).write(to: existing) }

@@ -824,7 +824,10 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       item.placePath = pinned ? url.path : nil
       item.onDragUpdate = { [weak self, weak item] info, localY in self?.sidebarDrag(info, target: url, row: item, y: localY, pinned: pinned) ?? [] }
       item.onDrop = { [weak self, weak item] info, localY in self?.sidebarDrop(info, target: url, row: item, y: localY, pinned: pinned) ?? false }
-      item.onDragExit = { [weak self] in self?.placeMarker.isHidden = true }
+      item.onDragExit = { [weak self, weak item] in
+        item?.fileDropHovered = false
+        self?.placeMarker.isHidden = true
+      }
       item.tint = ExplorerPalette.place(icon); item.frame = NSRect(x: 8, y: y, width: max(0, sidebar.bounds.width - 16), height: rowHeight); y += rowHeight
       item.toolTip = url.path; sidebarDocument.addSubview(item); sidebarRows.append((url, item))
       if expanded.contains(url.path) {
@@ -933,9 +936,27 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     }
     return dragValidation?.2 == true ? index + (y >= 27 ? 1 : 0) : nil
   }
+  private func sidebarTrashSources(_ info: NSDraggingInfo) -> [URL] {
+    let board = info.draggingPasteboard
+    guard !busy, view.window != nil, info.draggingSourceOperationMask.contains(.move),
+          board.availableType(from: [ExplorerSidebarRow.placeType]) == nil,
+          ArchiveDrag.source(of: info) == nil,
+          let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+          !urls.isEmpty, urls.allSatisfy({ url in
+            let components = url.standardizedFileURL.pathComponents
+            return !components.contains(".Trash") && !components.contains(".Trashes")
+          }) else { return [] }
+    return urls
+  }
   private func sidebarDrag(_ info: NSDraggingInfo, target: URL, row: ExplorerSidebarRow?, y: CGFloat, pinned: Bool) -> NSDragOperation {
     placeMarker.isHidden = true
+    var highlight = false
+    defer { row?.fileDropHovered = highlight }
     guard !busy, let row else { return [] }
+    if target.absoluteString == "explorer://trash" {
+      highlight = !sidebarTrashSources(info).isEmpty
+      return highlight ? .move : []
+    }
     if target.absoluteString == "explorer://airdrop", info.draggingPasteboard.availableType(from: [ExplorerSidebarRow.placeType]) == nil, info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return .copy }
     if let index = sidebarInsertion(info, target: target, y: y, pinned: pinned), let place = placeRows.first(where: { $0.0.path == target.path }) {
       let after = index > (pinnedPaths.firstIndex(of: target.path) ?? 0)
@@ -944,16 +965,21 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     }
     guard info.draggingPasteboard.availableType(from: [ExplorerSidebarRow.placeType]) == nil,
           !target.pathComponents.contains(".Trash") else { return [] }
-    return dropOperation(info, target: target, fromTab: true)
+    let operation = dropOperation(info, target: target, fromTab: true)
+    highlight = !operation.isEmpty
+    return operation
   }
   private func sidebarDrop(_ info: NSDraggingInfo, target: URL, row: ExplorerSidebarRow?, y: CGFloat, pinned: Bool) -> Bool {
     let operation = sidebarDrag(info, target: target, row: row, y: y, pinned: pinned)
-    defer { placeMarker.isHidden = true; dragValidation = nil }
+    defer { row?.fileDropHovered = false; placeMarker.isHidden = true; dragValidation = nil }
     guard !operation.isEmpty else { return false }
     if let index = sidebarInsertion(info, target: target, y: y, pinned: pinned) {
       if let path = info.draggingPasteboard.string(forType: ExplorerSidebarRow.placeType) { return reorderPin(path, at: index) }
       let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
       Task { @MainActor [weak self] in _ = await self?.pinFolders(urls, at: index) }; return !urls.isEmpty
+    }
+    if target.absoluteString == "explorer://trash" {
+      return moveToTrash(sidebarTrashSources(info), updateSelection: false)
     }
     if target.absoluteString == "explorer://airdrop" {
       let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -2329,8 +2355,12 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private var networkDeletionHint: Bool { selectedHiddenNetwork || !selectedNetworkRows.isEmpty }
   private var deletionTitle: String { NL("删除") }
   private func trashSelected() {
-    let sources = selectedEntries().map(\.url)
-    guard !busy, !sources.isEmpty, !viewingTrash, let window = view.window else { return }
+    guard !viewingTrash else { return }
+    _ = moveToTrash(selectedEntries().map(\.url), updateSelection: true)
+  }
+
+  private func moveToTrash(_ sources: [URL], updateSelection: Bool) -> Bool {
+    guard !busy, !sources.isEmpty, let window = view.window else { return false }
     let origin = tabs[activeTab].id, originDirectory = directory
     let perform: ([PreparedDeletion]) -> Void = { [weak self, weak window] plans in
       guard let self, let window else { return }
@@ -2344,7 +2374,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
           if self.clipboard.isEmpty { self.isCut = false }
           if !removed.isEmpty { self.writeClipboard() }
         }
-        if let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
+        if updateSelection, let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
           self.recordOperationSelection(Set(sources.filter { !removed.contains($0.path) }.map(\.path)), tab: index)
         }
       }) {
@@ -2397,6 +2427,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
         self.render()
       }
     }
+    return true
   }
   private func recordChanges(_ changes: [FileActionChange]) {
     guard !changes.isEmpty else { return }
