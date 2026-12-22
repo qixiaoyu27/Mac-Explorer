@@ -76,6 +76,15 @@ import Darwin
     let actualLocal = try PreparedDeletion.prepare([local])[0]
     try check(actualLocal.volume == .local && actualLocal.network == nil, "production preparation classifies the real local parent FD")
     try check(try actualLocal.validateForRecycle().resolvingSymlinksInPath().path == local.resolvingSymlinksInPath().path, "local Trash plan binds its resolved source")
+    for (index, folder) in [".Trash", "volume/.Trashes/501"].enumerated() {
+      let bin = root.appendingPathComponent(folder), shortcut = root.appendingPathComponent("bin-link-\(index)")
+      try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+      try fm.createSymbolicLink(at: shortcut, withDestinationURL: bin)
+      _ = try file(folder + "/prior.txt")
+      let items = try PreparedDeletion.prepare([shortcut, shortcut.appendingPathComponent("prior.txt")])
+      try check(!items[0].isTrashItem, "A link outside Trash remains a separate item")
+      try check(items[1].isTrashItem, "A linked parent cannot hide an item already in Trash")
+    }
     try rejects("unknown classification rejects preparation") { _ = try PreparedDeletion.fixtures([local], root: root, classification: { _ in nil }) }
     try check(fm.fileExists(atPath: local.path), "unknown classification has no file side effects")
     let remoteParent = root.appendingPathComponent("remote-parent"), localAlias = root.appendingPathComponent("local-looking-alias")

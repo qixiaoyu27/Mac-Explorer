@@ -607,6 +607,9 @@ final class ExplorerSidebarRow: NSView, NSDraggingSource {
   var placePath: String?
   var onContext: ((NSEvent) -> Void)?
   var onOpenTab: (() -> Void)?
+  var fileDropHovered = false {
+    didSet { if fileDropHovered != oldValue { needsDisplay = true } }
+  }
   var onDragUpdate: ((NSDraggingInfo, CGFloat) -> NSDragOperation)?
   var onDrop: ((NSDraggingInfo, CGFloat) -> Bool)?
   var onDragExit: (() -> Void)?
@@ -757,7 +760,13 @@ final class ExplorerSidebarRow: NSView, NSDraggingSource {
 
   override func draw(_ dirtyRect: NSRect) {
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      if (selected && rendersOwnSelection) || (hovered && !selected) {
+      if fileDropHovered {
+        let highlight = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+        ExplorerPalette.accent.withAlphaComponent(0.22).setFill()
+        highlight.fill()
+        ExplorerPalette.accent.setStroke()
+        highlight.stroke()
+      } else if (selected && rendersOwnSelection) || (hovered && !selected) {
         (selected ? ExplorerPalette.active : ExplorerPalette.hover).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
       }
