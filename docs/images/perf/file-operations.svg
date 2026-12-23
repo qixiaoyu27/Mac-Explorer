@@ -1,76 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="356" viewBox="0 0 880 356" role="img" aria-labelledby="title desc" lang="en">
-  <title id="title">Batch operations on 20,000 files</title>
-  <desc id="desc">Copy selection Off 15.58 s, On 1.49 s · Copy folder Off 5.51 s, On 1.90 s · Same-volume move Off 5.42 s, On 0.97 s · Move to Trash Off 6.16 s, On 0.92 s · Empty Trash Off 4.36 s, On 0.39 s</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="454" viewBox="0 0 880 454" role="img" aria-labelledby="title desc" lang="en">
+  <title id="title">Median operation times for Finder and Mac Explorer</title>
+  <desc id="desc">Copy one folder — Finder (AppleScript) 4.27 s, Mac Explorer (Transfer core) 1.94 s · Copy 200 subfolders — Finder (AppleScript) 6.77 s, Mac Explorer (Transfer core) 1.97 s · Copy 1,000 files — Finder (AppleScript) 5,969.40 ms, Mac Explorer (Transfer core) 81.37 ms · Move one folder — Finder (AppleScript) 61.12 ms, Mac Explorer (Transfer core) 0.48 ms · Move 200 subfolders — Finder (AppleScript) 903.30 ms, Mac Explorer (Transfer core) 70.95 ms · Move 1,000 files — Finder (AppleScript) 3,812.28 ms, Mac Explorer (Transfer core) 40.03 ms</desc>
   <style>
-    svg { --bg:#f7f9fc; --edge:#d8e0e9; --line:#e2e8f0; --ink:#17293f; --muted:#495e74; --old:#94a6ba; --new:#087ad1; --blue:#0467b3; --gain:#007458; --pill:#def5ed }
+    svg { --bg:#f7f9fc; --edge:#d8e0e9; --line:#e2e8f0; --ink:#17293f; --muted:#495e74; --old:#94a6ba; --new:#087ad1; --blue:#0467b3 }
     @media (prefers-color-scheme:dark) {
-      svg { --bg:#111923; --edge:#303d4c; --line:#253240; --ink:#edf3fa; --muted:#b6c5d6; --old:#687d94; --new:#59baff; --blue:#76c5ff; --gain:#65e5bc; --pill:#10382f }
+      svg { --bg:#111923; --edge:#303d4c; --line:#253240; --ink:#edf3fa; --muted:#b6c5d6; --old:#687d94; --new:#59baff; --blue:#76c5ff }
     }
     text { font: 500 18px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC",sans-serif; font-variant-numeric:tabular-nums; fill:var(--ink) }
     .header text { font-size:16px; font-weight:600; fill:var(--muted) }
     .header .on,.on { fill:var(--blue); font-weight:700 }
     .icon { fill:none; stroke:var(--blue); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
     .value { text-anchor:end; font-size:19px }
-    .ratio { text-anchor:middle; font-weight:700; fill:var(--gain) }
+    .minor { fill:var(--muted); font-size:14px; font-weight:400 }
   </style>
-  <rect x=".5" y=".5" width="879" height="355" rx="15" fill="var(--bg)" stroke="var(--edge)"/>
+  <rect x=".5" y=".5" width="879" height="453" rx="15" fill="var(--bg)" stroke="var(--edge)"/>
   <g class="header">
-    <text x="24" y="32">Operation</text>
-    <text x="270" y="32">Time (seconds)</text>
-    <text x="584" y="32" text-anchor="end">Off</text>
-    <text x="710" y="32" text-anchor="end" class="on">On</text>
-    <text x="802" y="32" text-anchor="middle">Speedup</text>
+    <text x="24" y="38">Operation</text>
+    <text x="270" y="38">Time within each row</text>
+    <text x="646" y="27" text-anchor="end">Finder</text>
+    <text x="848" y="27" text-anchor="end" class="on">Mac Explorer</text>
   </g>
-  <path d="M1 51H879 M24 111H856 M24 171H856 M24 231H856 M24 291H856" stroke="var(--line)"/>
-  <!-- Paired bars use a shared linear scale of 0–16000 ms. Ratios use the source medians. -->
-  <g transform="translate(0 81)">
-    <path class="icon" transform="translate(22 -12)" d="M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM15 5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2"/>
-    <text x="58" y="6">Copy selection</text>
-    <rect x="270" y="-11" width="201.60" height="8" rx="3" fill="var(--old)"/>
-    <rect x="270" y="3" width="19.22" height="8" rx="3" fill="var(--new)"/>
-    <text class="value" x="584" y="6">15.58 s</text>
-    <text class="value on" x="710" y="6">1.49 s</text>
-    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
-    <text class="ratio" x="802" y="6">10.49×</text>
-  </g>
-  <g transform="translate(0 141)">
+  <text x="646" y="47" text-anchor="end" class="minor">AppleScript</text>
+  <text x="848" y="47" text-anchor="end" class="minor">Transfer core</text>
+  <path d="M1 61H879 M24 126H856 M24 191H856 M1 256H879 M24 321H856 M24 386H856" stroke="var(--line)"/>
+  <!-- Each pair is linear relative to the longer time in that row. Compare absolute times in the two labeled columns. -->
+  <g transform="translate(0 94)">
     <path class="icon" transform="translate(22 -12)" d="M3 7v-1q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18"/>
-    <text x="58" y="6">Copy folder</text>
-    <rect x="270" y="-11" width="71.26" height="8" rx="3" fill="var(--old)"/>
-    <rect x="270" y="3" width="24.59" height="8" rx="3" fill="var(--new)"/>
-    <text class="value" x="584" y="6">5.51 s</text>
-    <text class="value on" x="710" y="6">1.90 s</text>
-    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
-    <text class="ratio" x="802" y="6">2.90×</text>
+    <text x="58" y="-3">Copy one folder</text>
+    <text x="58" y="18" class="minor">20,000 files total</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="98.471" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">4.27 s</text>
+    <text class="value on" x="848" y="6">1.94 s</text>
   </g>
-  <g transform="translate(0 201)">
+  <g transform="translate(0 159)">
+    <path class="icon" transform="translate(22 -12)" d="M3 7v-1q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18"/>
+    <text x="58" y="-3">Copy 200 subfolders</text>
+    <text x="58" y="18" class="minor">20,000 files total</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="63.024" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">6.77 s</text>
+    <text class="value on" x="848" y="6">1.97 s</text>
+  </g>
+  <g transform="translate(0 224)">
+    <path class="icon" transform="translate(22 -12)" d="M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM15 5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2"/>
+    <text x="58" y="-3">Copy 1,000 files</text>
+    <text x="58" y="18" class="minor">Individual files</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="2.944" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">5,969.40 ms</text>
+    <text class="value on" x="848" y="6">81.37 ms</text>
+  </g>
+  <g transform="translate(0 289)">
     <path class="icon" transform="translate(22 -12)" d="M14 5l7 7-7 7M21 12H9M5 12H3"/>
-    <text x="58" y="6">Same-volume move</text>
-    <rect x="270" y="-11" width="70.18" height="8" rx="3" fill="var(--old)"/>
-    <rect x="270" y="3" width="12.61" height="8" rx="3" fill="var(--new)"/>
-    <text class="value" x="584" y="6">5.42 s</text>
-    <text class="value on" x="710" y="6">0.97 s</text>
-    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
-    <text class="ratio" x="802" y="6">5.56×</text>
+    <text x="58" y="-3">Move one folder</text>
+    <text x="58" y="18" class="minor">20,000 files total</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="1.679" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">61.12 ms</text>
+    <text class="value on" x="848" y="6">0.48 ms</text>
   </g>
-  <g transform="translate(0 261)">
-    <path class="icon" transform="translate(22 -12)" d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7M14 10v7"/>
-    <text x="58" y="6">Move to Trash</text>
-    <rect x="270" y="-11" width="79.75" height="8" rx="3" fill="var(--old)"/>
-    <rect x="270" y="3" width="11.85" height="8" rx="3" fill="var(--new)"/>
-    <text class="value" x="584" y="6">6.16 s</text>
-    <text class="value on" x="710" y="6">0.92 s</text>
-    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
-    <text class="ratio" x="802" y="6">6.73×</text>
+  <g transform="translate(0 354)">
+    <path class="icon" transform="translate(22 -12)" d="M14 5l7 7-7 7M21 12H9M5 12H3"/>
+    <text x="58" y="-3">Move 200 subfolders</text>
+    <text x="58" y="18" class="minor">20,000 files total</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="16.965" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">903.30 ms</text>
+    <text class="value on" x="848" y="6">70.95 ms</text>
   </g>
-  <g transform="translate(0 321)">
-    <path class="icon" transform="translate(22 -12)" d="M4 9l1 11q0 1 2 1h9q2 0 2-1l1-11M3 6l17-3M9 5l-.4-2.5 5-1 .4 2.5"/>
-    <text x="58" y="6">Empty Trash</text>
-    <rect x="270" y="-11" width="56.37" height="8" rx="3" fill="var(--old)"/>
-    <rect x="270" y="3" width="5.00" height="8" rx="3" fill="var(--new)"/>
-    <text class="value" x="584" y="6">4.36 s</text>
-    <text class="value on" x="710" y="6">0.39 s</text>
-    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
-    <text class="ratio" x="802" y="6">11.28×</text>
+  <g transform="translate(0 419)">
+    <path class="icon" transform="translate(22 -12)" d="M14 5l7 7-7 7M21 12H9M5 12H3"/>
+    <text x="58" y="-3">Move 1,000 files</text>
+    <text x="58" y="18" class="minor">Individual files</text>
+    <rect x="270" y="-12" width="216.000" height="9" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="2.268" height="9" rx="3" fill="var(--new)"/>
+    <text class="value" x="646" y="6">3,812.28 ms</text>
+    <text class="value on" x="848" y="6">40.03 ms</text>
   </g>
 </svg>

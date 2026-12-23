@@ -84,24 +84,30 @@ Press `Ctrl+L` to paste a Windows share path like `\\server\share`. Cut and past
 
 ## Benchmarks
 
-### Copying 20,000 selected files saved about 14 seconds
+### Finder and Mac Explorer · Copies and same-volume moves
 
-With optimizations enabled, copying 20,000 individually selected 4 KiB files took **1.49 seconds, down from 15.58**. With the same file count spread across 200 subfolders, copying the entire folder took **1.90 seconds, down from 5.51**.
+Copying one folder containing **20,000 files** took **4.27 s** in Finder and **1.94 s** in Mac Explorer. Copying its 200 subfolders as a batch took **6.77 s** and **1.97 s**, respectively.
 
-![Speedups with optimizations enabled. Copy selection 10.49×, copy folder 2.90×, move on the same volume 5.56×, move to an isolated Trash 6.73× and empty it 11.28×.](docs/images/perf/file-operations.svg)
+We timed each call until it returned. Finder ran via AppleScript, including interprocess communication and the reply. Mac Explorer ran through its transfer core directly. Returning a large list of files to the script can take substantial time. **These timings do not measure the speed of drag-and-drop or paste in the two apps.**
 
-### Browsing, sorting and searching large folders
+![Finder (AppleScript) / Mac Explorer (Core) · Copy one folder 4.27 s / 1.94 s · Copy 200 subfolders 6.77 s / 1.97 s · Copy 1,000 files 5,969.40 ms / 81.37 ms · Move one folder 61.12 ms / 0.48 ms · Move 200 subfolders 903.30 ms / 70.95 ms · Move 1,000 files 3,812.28 ms / 40.03 ms](docs/images/perf/file-operations.svg)
+
+<sub>Apple M6 · 24 GiB RAM · Internal APFS SSD · 4 KiB per file. Medians of four rounds with alternating order. We verified names, contents and source state after every run. Bar lengths are comparable within each row.</sub>
+
+[Methods and per-run results (Chinese)](docs/FINDER_COMPARISON.md) · [Benchmark source](native/scripts/FinderComparison.swift)
+
+### Mac Explorer version comparison · Browsing and search
 
 Reading a directory with 10,000 entries went from **71.28 ms to 11.28 ms**. A wildcard search across 20,000 files went from **150.51 ms to 5.24 ms**. Across 23 tests, the geometric mean speedup was **7.44×** over the v1.15.0 source.
 
 ![Speedups over v1.15.0. Read a directory 6.32×, sort by type 37.10×, wildcard search 28.72×, load thumbnails 5.19× and switch views and group files 4.40×.](docs/images/perf/browsing-en.svg)
 
-### Peak memory use
+### Peak memory use compared with v1.15.0
 
 - The core benchmark process used **61% less** memory at peak, dropping from 152.0 to 59.1 MiB.
 - The UI benchmark process used **29% less**, dropping from 355.9 to 251.5 MiB.
 
-<sub>Pre-merge benchmarks · Apple M6 · 24 GiB RAM · Internal APFS SSD. Batch operations used the same code with optimizations off and on, an isolated Trash and 2–3 runs per test. The browsing suite used 5–9 runs per test, with warm caches for directory reads and searches. Times are medians.</sub>
+<sub>Browsing and memory figures come from the pre-merge comparison against v1.15.0. Times are medians of 5–9 runs with warm caches for directory reads and searches.</sub>
 
 [Full report in Chinese](docs/PERFORMANCE_BENCHMARK.md) · [Batch operation benchmarks](native/scripts/perf-bench-20k.py) · [Browsing and search benchmarks](native/scripts/perf-bench.py)
 

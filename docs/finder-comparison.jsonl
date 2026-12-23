@@ -1,0 +1,48 @@
+{"engine":"Finder","files":20000,"milliseconds":4266.335584,"operation":"copyFolder","targetDirectoryChangeMs":49.96848106384277,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1963.713167,"operation":"copyFolder","targetDirectoryChangeMs":1963.2670879364014,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1956.477,"operation":"copyFolder","targetDirectoryChangeMs":1956.0136795043945,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":4266.00925,"operation":"copyFolder","targetDirectoryChangeMs":49.22056198120117,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":4265.514375,"operation":"copyFolder","targetDirectoryChangeMs":43.79844665527344,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1921.642,"operation":"copyFolder","targetDirectoryChangeMs":1921.2605953216553,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1932.927125,"operation":"copyFolder","targetDirectoryChangeMs":1932.539463043213,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":4238.656041,"operation":"copyFolder","targetDirectoryChangeMs":47.39093780517578,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":6736.08425,"operation":"copyGroups","targetDirectoryChangeMs":5070.771932601929,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1988.755667,"operation":"copyGroups","targetDirectoryChangeMs":1988.6751174926758,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1937.781584,"operation":"copyGroups","targetDirectoryChangeMs":1937.7164840698242,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":6780.857166,"operation":"copyGroups","targetDirectoryChangeMs":5070.465326309204,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":6749.808709,"operation":"copyGroups","targetDirectoryChangeMs":5080.5394649505615,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1996.390041,"operation":"copyGroups","targetDirectoryChangeMs":1996.3250160217285,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":1959.214875,"operation":"copyGroups","targetDirectoryChangeMs":1959.1577053070068,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":6802.981167,"operation":"copyGroups","targetDirectoryChangeMs":5078.566551208496,"trial":4}
+{"engine":"Finder","files":1000,"milliseconds":5943.805542,"operation":"copySelection","targetDirectoryChangeMs":5081.715822219849,"trial":1}
+{"engine":"Mac Explorer","files":1000,"milliseconds":89.123291,"operation":"copySelection","targetDirectoryChangeMs":88.91463279724121,"trial":1}
+{"engine":"Mac Explorer","files":1000,"milliseconds":89.230709,"operation":"copySelection","targetDirectoryChangeMs":89.07341957092285,"trial":2}
+{"engine":"Finder","files":1000,"milliseconds":6061.150542,"operation":"copySelection","targetDirectoryChangeMs":1983.227252960205,"trial":2}
+{"engine":"Finder","files":1000,"milliseconds":5957.567333,"operation":"copySelection","targetDirectoryChangeMs":5091.60852432251,"trial":3}
+{"engine":"Mac Explorer","files":1000,"milliseconds":73.615792,"operation":"copySelection","targetDirectoryChangeMs":73.47321510314941,"trial":3}
+{"engine":"Mac Explorer","files":1000,"milliseconds":73.382667,"operation":"copySelection","targetDirectoryChangeMs":73.2111930847168,"trial":4}
+{"engine":"Finder","files":1000,"milliseconds":5981.238709,"operation":"copySelection","targetDirectoryChangeMs":1912.938117980957,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":61.497459,"operation":"moveFolder","targetDirectoryChangeMs":30.352354049682617,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":0.544667,"operation":"moveFolder","targetDirectoryChangeMs":0.48661231994628906,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":0.478542,"operation":"moveFolder","targetDirectoryChangeMs":0.4220008850097656,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":60.749917,"operation":"moveFolder","targetDirectoryChangeMs":31.748056411743164,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":59.925042,"operation":"moveFolder","targetDirectoryChangeMs":31.135082244873047,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":0.471708,"operation":"moveFolder","targetDirectoryChangeMs":0.4208087921142578,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":0.470166,"operation":"moveFolder","targetDirectoryChangeMs":0.4177093505859375,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":64.738333,"operation":"moveFolder","targetDirectoryChangeMs":31.93211555480957,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":910.631416,"operation":"moveGroups","targetDirectoryChangeMs":350.0549793243408,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":72.475583,"operation":"moveGroups","targetDirectoryChangeMs":72.39437103271484,"trial":1}
+{"engine":"Mac Explorer","files":20000,"milliseconds":66.521667,"operation":"moveGroups","targetDirectoryChangeMs":66.4358139038086,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":890.7405,"operation":"moveGroups","targetDirectoryChangeMs":337.780237197876,"trial":2}
+{"engine":"Finder","files":20000,"milliseconds":901.822958,"operation":"moveGroups","targetDirectoryChangeMs":336.33875846862793,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":69.417583,"operation":"moveGroups","targetDirectoryChangeMs":69.33140754699707,"trial":3}
+{"engine":"Mac Explorer","files":20000,"milliseconds":76.244709,"operation":"moveGroups","targetDirectoryChangeMs":76.16043090820312,"trial":4}
+{"engine":"Finder","files":20000,"milliseconds":904.781083,"operation":"moveGroups","targetDirectoryChangeMs":341.74156188964844,"trial":4}
+{"engine":"Finder","files":1000,"milliseconds":3819.108875,"operation":"moveSelection","targetDirectoryChangeMs":1339.2856121063232,"trial":1}
+{"engine":"Mac Explorer","files":1000,"milliseconds":40.118791,"operation":"moveSelection","targetDirectoryChangeMs":39.96682167053223,"trial":1}
+{"engine":"Mac Explorer","files":1000,"milliseconds":40.320125,"operation":"moveSelection","targetDirectoryChangeMs":40.17162322998047,"trial":2}
+{"engine":"Finder","files":1000,"milliseconds":3805.455208,"operation":"moveSelection","targetDirectoryChangeMs":1316.7273998260498,"trial":2}
+{"engine":"Finder","files":1000,"milliseconds":3802.45975,"operation":"moveSelection","targetDirectoryChangeMs":1321.8605518341064,"trial":3}
+{"engine":"Mac Explorer","files":1000,"milliseconds":39.750542,"operation":"moveSelection","targetDirectoryChangeMs":39.57796096801758,"trial":3}
+{"engine":"Mac Explorer","files":1000,"milliseconds":39.947333,"operation":"moveSelection","targetDirectoryChangeMs":39.7796630859375,"trial":4}
+{"engine":"Finder","files":1000,"milliseconds":3821.793416,"operation":"moveSelection","targetDirectoryChangeMs":1330.3818702697754,"trial":4}

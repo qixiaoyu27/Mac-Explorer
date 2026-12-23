@@ -2,6 +2,7 @@
 
 > - **项目与基线**：`qixiaoyu27/Mac-Explorer`（Swift 6.4.2 + AppKit 原生应用，基线版本 `v1.15.0`，提交 `cdae4ed`）
 > - 本文记录了 `性能优化` 分支合并前的测试结果。优化及后续修复已在 [`28d1ec5`](https://github.com/qixiaoyu27/Mac-Explorer/commit/28d1ec51ebb046166e57c2439d74b237f7b40e36) 合入 `main`。
+> - [Finder 和 Mac Explorer 的直接调用对比](FINDER_COMPARISON.md)另行记录了真实 Finder 命令的返回耗时。本文的 `macos` 数据只测系统文件 API。
 > - **实验平台**：Apple M6（12 核 ARM64）、24 GiB 统一内存、内置 APFS NVMe SSD、macOS 27.2.1（Build `26B131`）、Release `-O` 优化编译
 > - **配套资源**：6 幅 2× Retina 高清静态图（存放于 [`docs/images/perf/`](images/perf/)，内嵌于本文及根目录 README）
 
@@ -15,7 +16,7 @@
 
 为避免“单项微基准夸大整体收益”，我们构建了双套受控实验与完整消融框架：
 1. **浏览 / 排序 / 分组 / 图标 / 搜索 / UI 主实验（14 配置 × 23 项工作负载，各项 5、7 或 9 轮）**：`Unmodified_HEAD`、`B0_AllOff`（全部开关关闭）、累积叠加 `C1`–`C6` 及留一法 `LOO_noO1`–`LOO_noO6`。实测 `C6_Full` 相对原版未修改 `HEAD` 取得 **7.44×** 几何均值提速（相对 `B0` **7.50×**，相对 B0 的 23 项检验中 18 项 p < 0.001，13 组实验配置的输出检查值均与原版一致）；Core 进程峰值内存（Peak RSS）下降 **61.2%**（`152.0 → 59.1 MiB`），UI 进程峰值内存下降 **29.3%**（`355.9 → 251.5 MiB`）；并实证发现了 **O2 × O3 连续 UTF-8 字符串编码跨层协同效应**（单开仅 1.08×/1.12×，联用跃升至 3.22×）。
-2. **20,000 量级文件复制、剪切与删除专项实验（同会话 4 组对照：`macos` 原语 vs `B0` vs `C6` vs `C7`）**：在 78.1 MiB（20,000 × 4 KiB）真实 APFS 夹具上，引入 O7 后 7 项重负载操作几何均值相对 `B0` 提速 **5.75×**（O7 净贡献 **4.41×**），峰值内存再降 **26.8%**（`-184 MiB`）。与无校验单线程 macOS `FileManager`（Finder 底层理论下界）的 6 项直接 APFS 对照中，综合几何均值从 **慢 4.24×（`B0`）反转为快 1.30×（`C7`）**：全选 2 万散文件复制从 `15.58 s` 压至 `1.485 s`（**10.49×**，与 `FileManager.copyItem` 1.481 s 持平），清空 2 万散文件回收站从 `4.36 s` 压至 `0.386 s`（**11.28×**，快于 `FileManager.removeItem` 1.61×），2 万文件整目录复制的 6 轮防篡改校验总成本压缩至仅 **+0.43 秒**。
+2. **20,000 量级文件复制、剪切与删除专项实验（同会话 4 组对照：`macos` 原语 vs `B0` vs `C6` vs `C7`）**：在 78.1 MiB（20,000 × 4 KiB）真实 APFS 夹具上，引入 O7 后 7 项重负载操作几何均值相对 `B0` 提速 **5.75×**（O7 净贡献 **4.41×**），峰值内存再降 **26.8%**（`-184 MiB`）。与无校验单线程 macOS `FileManager`（系统 API 对照）的 6 项直接 APFS 对照中，综合几何均值从 **慢 4.24×（`B0`）反转为快 1.30×（`C7`）**：全选 2 万散文件复制从 `15.58 s` 压至 `1.485 s`（**10.49×**，与 `FileManager.copyItem` 1.481 s 持平），清空 2 万散文件回收站从 `4.36 s` 压至 `0.386 s`（**11.28×**，快于 `FileManager.removeItem` 1.61×），2 万文件整目录复制的 6 轮防篡改校验总成本压缩至仅 **+0.43 秒**。
 
 全部优化已通过 17 项核心回归测试套件、960,000 次跨三语种对抗排序/过滤等价校验、52 项多线程分块边界压测、387 项无窗 AppKit 导航烟测及隔离验证打包。本文整合了实验树全部实测数据、图表与可直接复用的 README 文案素材，并如实报告了未覆盖的实机边界（真实前台 Finder GUI、真实系统 `~/.Trash`、物理 NAS/SMB 与外部 FUSE 卷）。
 
@@ -33,7 +34,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 
 - **RQ1（全链路加速幅度）**：在不更换 Swift/AppKit 技术栈的前提下，通过借鉴系统级批处理、零拷贝键值排序与并发流水线，能否在浏览、排序、分组、图标、搜索与 UI 端到端全链路取得统计学显著的大幅提速？
 - **RQ2（消融归因与跨层协同）**：O1–O6 各支柱的真实边际贡献与不可替代性如何？不同子系统之间是否存在超出单点叠加预期的跨层非线性协同或负向干扰？
-- **RQ3（2 万量级文件操作与 Finder 底层原语差距）**：在 20,000 文件的复制、剪切、移入回收站与清空回收站场景下，Mac Explorer 相对 macOS 原生 `FileManager`/`copyfile` 的真实差距在哪里？能否在不削弱任何一道安全核验的前提下消除这一差距甚至实现反超？
+- **RQ3（2 万量级文件操作与 macOS 文件 API 的差距）**：在 20,000 文件的复制、剪切、移入回收站与清空回收站场景下，Mac Explorer 相对 macOS 原生 `FileManager`/`copyfile` 的真实差距在哪里？能否在不削弱任何一道安全核验的前提下消除这一差距甚至实现反超？
 - **RQ4（内存与正确性代价）**：上述优化对 Core/UI/传输进程峰值内存（Peak RSS）的影响为何？是否存在边界语义漂移或架构权衡？
 
 ---
@@ -59,7 +60,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 2. **20,000 量级文件操作专项套件（[PerfBench20k.swift](../native/scripts/PerfBench20k.swift)、[perf-bench-20k.py](../native/scripts/perf-bench-20k.py)）**：
    - 在 APFS SSD 上构造两组真实 4 KiB 内容夹具（每组 20,000 文件，78.125 MiB）：`folder_20k`（200 子目录 × 100 文件）与 `loose_20k`（同目录 20,000 个散装文件，模拟 `Cmd+A` 全选逐项操作）。
    - 覆盖 9 个操作场景（`S1` 整目录 APFS 复制、`S2` 描述符/SMB 路径拷贝、`S3` 全选 2 万散文件复制、`S4a/S4b` 同卷整目录与 2 万散文件剪切、`S5a/S5b` 整目录与 2 万散文件移入隔离回收站、`S6a/S6b` 清空 2 万文件目录与 2 万散文件回收站）。
-   - 在**同一连续会话、同一新鲜夹具**上运行 `macos`（Finder 底层调用的 `FileManager`、`copyfile(COPYFILE_CLONE)`、`copyfile` 非克隆全写及 4 线程裸并行参照）、`b0`（v1.15.0）、`c6`（O1–O6）与 `c7`（O1–O7），严格将夹具准备与清理置于计时器之外，并通过 `FileTransferControl(onTiming:)` 同步采集阶段级耗时分解。
+   - 在**同一连续会话、同一新鲜夹具**上运行 `macos`（`FileManager`、`copyfile(COPYFILE_CLONE)`、`copyfile` 非克隆全写及 4 线程裸并行参照）、`b0`（关闭全部优化）、`c6`（O1–O6）与 `c7`（O1–O7），严格将夹具准备与清理置于计时器之外，并通过 `FileTransferControl(onTiming:)` 同步采集阶段级耗时分解。
 
 ### 2.3 实验工作树代码改动清单（14 文件，+3,733 / -155 LOC）
 
@@ -169,16 +170,16 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 
 ---
 
-## 5. 20,000 量级文件复制、剪切与删除专项实验（O7 消融 vs macOS / Finder 原语）
+## 5. 20,000 量级文件复制、剪切与删除专项实验（O7 消融 vs macOS 文件 API）
 
 > [!NOTE]
-> **与 Finder 对照的方法边界**：严格遵守不弹窗、不触碰用户真实 `~/.Trash` 的安全红线，本实验未以 AppleScript 驱动前台 Finder GUI，而是直接测取 Finder 底层调用的 macOS 原生原语（`FileManager.copyItem`、`copyfile(COPYFILE_CLONE)`、`copyfile` 非克隆全写、`FileManager.moveItem`、`FileManager.removeItem` 及 4 线程并行 `unlink`）。因真实 Finder GUI 还包含 DesktopServices IPC、进度窗口渲染与 `.DS_Store`/Put-Back 元数据写入，**本组 `macos` 数据代表 Finder 的理论性能上限（时间下界）**。
+> 本节的 `macos` 组直接调用 `FileManager`、`copyfile` 等系统 API，无法据此推断 Finder 的实际耗时。通过 AppleScript 调用 Finder 的单独测试见[对比记录](FINDER_COMPARISON.md)。
 
 ### 5.1 同会话 20,000 文件全景对照（`macos` vs `B0` vs `C6` vs `C7`）
 
 ![图 3：20,000 量级文件复制、剪切、回收站与清空同会话消融（对比 macOS 原语）](images/perf/fig3_20k_vs_finder.png)
 
-| 20,000 文件场景（4 KiB/文件，78.1 MiB） | macOS `FileManager`（无校验下界） | macOS 参照原语（Clone / 4 线程） | `B0` (v1.15.0) | `C6` (O1–O6) | **`C7` (O1–O7)** | `C7` vs `B0` | **`C7` vs `C6` (O7 净增益)** | **`C7` vs macOS `FileManager`** |
+| 20,000 文件场景（4 KiB/文件，78.1 MiB） | macOS `FileManager`（系统调用对照） | macOS 参照原语（Clone / 4 线程） | `B0` (关闭优化) | `C6` (O1–O6) | **`C7` (O1–O7)** | `C7` vs `B0` | **`C7` vs `C6` (O7 净增益)** | **`C7` vs macOS `FileManager`** |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | **S1: 复制 1 个 2 万文件目录（APFS）** | 1,456.7 ms | 1,468.3 ms (`copyfile` Clone) | 5,507.9 ms | 4,211.2 ms | **1,900.5 ms** | **2.90×** | **2.22×** | 慢 1.30×（+0.44 s 换全 6 轮校验） |
 | **S2: 描述符安全拷贝（SMB/直写路径）** | 3,408.6 ms (`copyfile` 非克隆全写) | — | 21,408.8 ms | 4,583.6 ms | **2,956.6 ms** | **7.24×** | **1.55×** | **快 1.15×**（比非克隆全写快 0.45 s） |
@@ -237,7 +238,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 
 | 模式 | `end_phys` (MiB) | **Peak RSS (MiB)** | 相对 `B0` 降幅 |
 | --- | ---: | ---: | ---: |
-| `B0` (v1.15.0) | 310.8 | 685.9 | — |
+| `B0` (关闭优化) | 310.8 | 685.9 | — |
 | `C6` (O1–O6) | 311.3 | 685.5 | -0.1% |
 | **`C7` (O1–O7)** | **277.2** | **501.9** | **-26.8% (-184.0 MiB)** |
 | `macos` 原语参照 | 353.7 | 376.8 | — |
