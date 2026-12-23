@@ -30,6 +30,24 @@ private enum TrashChecks {
     // All roots are simulated directories beneath this fresh fixture. No system Trash API is invoked.
     let fixture = try directory(fm.temporaryDirectory.appendingPathComponent("ExplorerTrashChecks-" + UUID().uuidString)).resolvingSymlinksInPath()
     defer { try? fm.removeItem(at: fixture) }
+    do {
+      let root = try directory(fixture.appendingPathComponent("permissions"))
+      let store = TrashStore(roots: [root], records: fixture.appendingPathComponent("permission-records"))
+      let outer = try directory(root.appendingPathComponent("outer"))
+      let inner = try directory(outer.appendingPathComponent("inner"))
+      let blocked = try directory(inner.appendingPathComponent("blocked"))
+      let payload = try file(blocked.appendingPathComponent("data"), "keep")
+      let snapshot = try store.snapshot()
+      defer { for dir in [outer, inner, blocked] { _ = chmod(dir.path, 0o700) } }
+      try c.expect(chmod(blocked.path, 0) == 0 && chmod(inner.path, 0o550) == 0 && chmod(outer.path, 0o500) == 0, "restrict fixture access")
+      let partial = store.empty(snapshot)
+      try c.expect(!partial.errors.isEmpty && partial.succeeded.isEmpty, "unreadable descendant stops cleanup")
+      for (dir, mode) in [(outer, 0o500), (inner, 0o550), (blocked, 0)] {
+        var info = stat()
+        try c.expect(lstat(dir.path, &info) == 0 && Int(info.st_mode & 0o777) == mode, "failed cleanup restores exact permissions")
+      }
+      try c.expect(chmod(blocked.path, 0o700) == 0 && (try text(payload)) == "keep", "blocked contents intact")
+    }
     let home = try directory(fixture.appendingPathComponent("home/.Trash")), external = try directory(fixture.appendingPathComponent("volume/.Trashes/501"))
     let records = fixture.appendingPathComponent("records"), missing = fixture.appendingPathComponent("missing")
     let invalid = try file(fixture.appendingPathComponent("not-directory"), "fixture")

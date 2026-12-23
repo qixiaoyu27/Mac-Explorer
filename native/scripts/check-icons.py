@@ -5,8 +5,12 @@ import subprocess
 import tempfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
-subprocess.run(["swift", "build", "--package-path", str(root), "-c", "release"], check=True)
-build = pathlib.Path(subprocess.check_output(["swift", "build", "--package-path", str(root), "-c", "release", "--show-bin-path"], text=True).strip())
+# Like check-navigation-ui.py, link the individual SwiftPM target objects.
+build_command = ["swift", "build", "--package-path", str(root), "-c", "release"]
+if "--build-system" in subprocess.check_output(["swift", "build", "--help"], text=True):
+    build_command += ["--build-system", "native"]
+subprocess.run(build_command, check=True)
+build = pathlib.Path(subprocess.check_output(build_command + ["--show-bin-path"], text=True).strip())
 with tempfile.TemporaryDirectory(prefix="native-icon-checks-") as temporary:
     temporary = pathlib.Path(temporary)
     sources = sorted((root / "Sources/MacExplorerNative").glob("*.swift"))

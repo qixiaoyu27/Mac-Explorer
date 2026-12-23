@@ -65,6 +65,108 @@ private enum FileActionChecks {
     return url
   }
 
+  static func checkBatchSources(_ c: Checks, root: URL) throws {
+    let src = try directory(root.appendingPathComponent("parent"))
+    let replacement = try directory(root.appendingPathComponent("replacement"))
+    let saved = root.appendingPathComponent("saved")
+    let dst = try directory(root.appendingPathComponent("parent-out"))
+    let inputs = try ["one", "two"].map { name in
+      _ = try file(replacement.appendingPathComponent(name), "oops")
+      return try file(src.appendingPathComponent(name), "good")
+    }
+    var swapped = false
+    let control = FileTransferControl(onTiming: { event in
+      guard event.stage == "capture.source.initial", !swapped else { return }
+      swapped = true
+      try! manager.moveItem(at: src, to: saved)
+      try! manager.moveItem(at: replacement, to: src)
+    })
+    let result = FileActions.transfer(inputs, to: dst, move: false, control: control)
+    try c.expect(swapped && result.errors.count == 2 && result.changes.isEmpty, "replaced batch source parent is never retried")
+    try c.expect(try manager.contentsOfDirectory(atPath: dst.path).isEmpty, "no redirected bytes or residual payloads")
+    try c.expect(try text(saved.appendingPathComponent("one")) == "good" && text(inputs[0]) == "oops", "both source trees preserved")
+  }
+
+  static func checkWideTree(_ c: Checks, root: URL) throws {
+    let tree = try directory(root.appendingPathComponent("wide-tree"))
+    for name in ["__root__"] + (0..<150).map({ "dir-\($0)" }) {
+      let folder = try directory(tree.appendingPathComponent(name))
+      _ = try file(folder.appendingPathComponent("data"), name)
+    }
+    var prior = rlimit()
+    try c.expect(getrlimit(RLIMIT_NOFILE, &prior) == 0, "read descriptor budget")
+    var limited = prior
+    limited.rlim_cur = min(256, prior.rlim_cur)
+    try c.expect(setrlimit(RLIMIT_NOFILE, &limited) == 0, "limit this test process to 256 descriptors")
+    defer { _ = setrlimit(RLIMIT_NOFILE, &prior) }
+    for direct in [false, true] {
+      let dst = try directory(root.appendingPathComponent("wide-out-\(direct)"))
+      var hooks = TransferHooks()
+      hooks.nativeCopy.synchronizedMetadata = direct
+      let result = FileActions.transfer([tree], to: dst, move: false, hooks: hooks)
+      try c.expect(result.errors.isEmpty && result.succeeded.count == 1, "wide tree succeeds with bounded handles: \(result.errors)")
+      try c.expect(try manager.contentsOfDirectory(atPath: dst.path) == ["wide-tree"], "no sibling or stage created outside the copied tree")
+      let copy = dst.appendingPathComponent("wide-tree")
+      let names = try manager.contentsOfDirectory(atPath: copy.path)
+      try c.expect(names.count == 151 && names.contains("__root__"), "literal __root__ remains a child")
+      try c.expect(try names.allSatisfy { try text(copy.appendingPathComponent($0 + "/data")) == $0 }, "correct contents after directory cache eviction")
+    }
+  }
+
+  static func checkBatchCancellation(_ c: Checks, root: URL, trash: URL) throws {
+    let source = try directory(root.appendingPathComponent("batch-input"))
+    let destination = try directory(root.appendingPathComponent("batch-output"))
+    let inputs = try (0..<130).map { try file(source.appendingPathComponent("item-\($0)"), "data-\($0)") }
+    let outputs = inputs.map { destination.appendingPathComponent($0.lastPathComponent) }
+
+    // Introduce a collision after preflight. The decision arrives after all workers
+    // have joined, so cancelling must preserve the rest of the completed chunk.
+    let control = FileTransferControl(onProblem: { _ in .cancel }, onProgress: { progress in
+      if progress.source == inputs[0], progress.completedBytes == 0 {
+        // Two pending fallbacks let the first cancel the second.
+        for url in outputs.prefix(2) {
+          try? Data("existing".utf8).write(to: url, options: .withoutOverwriting)
+        }
+      }
+    })
+    let result = FileActions.transfer(inputs, to: destination, move: false, control: control)
+    try c.expect(control.isCancelled && !result.errors.isEmpty, "late collision cancels the batch")
+    try c.expect(try outputs.prefix(2).allSatisfy { try text($0) == "existing" }, "concurrent destination preserved")
+    let committed = Array(outputs[2..<128])
+    try c.expect(committed.allSatisfy(exists) && !exists(outputs[128]) && !exists(outputs[129]), "cancel stops the next chunk")
+    try c.expect(result.succeeded == committed, "cancel accounts for every committed destination in order")
+    try c.expect(result.changes.map(\.destination) == committed, "cancel retains undo for committed copies")
+    try c.expect(result.transfers.filter { $0.outcome == .copied }.map(\.destination) == committed, "cancel retains transfer history")
+    let undo = FileActions.undo(result.changes, testTrash: trash)
+    try c.expect(undo.errors.isEmpty && !committed.contains(where: exists), "all completed copies can be undone")
+    try c.expect(try manager.contentsOfDirectory(atPath: destination.path).sorted() == ["item-0", "item-1"], "no staging leftovers")
+    let pair = Array(inputs.suffix(2))
+    let target = try directory(root.appendingPathComponent("batch-publication"))
+    var cancel: FileTransferControl!
+    cancel = FileTransferControl(onPhase: { phase in
+      if phase == .publishing { cancel.cancel() }
+    })
+    let stopped = FileActions.transfer(pair, to: target, move: false, control: cancel)
+    cancel = nil
+    try c.expect(stopped.transfers.map(\.outcome) == [.cancelled], "cancel just before publication is recorded")
+    try c.expect(stopped.changes.isEmpty && (try manager.contentsOfDirectory(atPath: target.path)).isEmpty, "unpublished payload cleaned up")
+
+    let changed = target.appendingPathComponent(pair[0].lastPathComponent)
+    var replaced = false
+    let replace = FileTransferControl(onProblem: { _ in .keepBoth }, onTiming: { timing in
+      if timing.stage == "publish", !replaced {
+        replaced = true
+        try? Data("other".utf8).write(to: changed, options: .atomic)
+      }
+    })
+    let partial = FileActions.transfer(pair, to: target, move: false, control: replace)
+    try c.expect(partial.transfers.map(\.outcome) == [.failed, .copied], "failed final verification is never retried as a collision")
+    try c.expect(partial.transfers.first?.recoveryLocations.map { $0.resolvingSymlinksInPath().path } == [changed.resolvingSymlinksInPath().path], "published recovery path reported")
+    try c.expect(partial.changes.count == 1 && (try text(changed)) == "other", "replacement excluded from undo")
+    try c.expect(try manager.contentsOfDirectory(atPath: target.path).count == 2, "no extra copies after verification failure")
+    try c.expect(try inputs.enumerated().allSatisfy { try text($0.element) == "data-\($0.offset)" }, "all source bytes preserved")
+  }
+
   static func run(_ c: Checks) throws {
     // Every writable path, including simulated trash, belongs to a fresh temporary fixture.
     let root = try directory(manager.temporaryDirectory.appendingPathComponent("ExplorerFileActionChecks-\(UUID().uuidString)"))
@@ -72,6 +174,10 @@ private enum FileActionChecks {
     let trash = try directory(root.appendingPathComponent("trash"))
     let source = try directory(root.appendingPathComponent("source"))
     let destination = try directory(root.appendingPathComponent("destination"))
+
+    try checkBatchSources(c, root: root)
+    try checkWideTree(c, root: root)
+    try checkBatchCancellation(c, root: root, trash: trash)
 
     let literalName = "literal-{1}-%@.txt"
     let literalPath = source.appendingPathComponent(literalName)

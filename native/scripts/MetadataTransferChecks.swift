@@ -388,6 +388,25 @@ struct MetadataTransferChecks {
       guard let text=acl_to_text(acl,nil) else {throw VerifiedTransfer.posix()};defer{acl_free(text)}
       return String(cString:text)
     }
+    do {
+      let (file, target, dest) = try fixture("batch-metadata")
+      let other = file.deletingLastPathComponent().appendingPathComponent("readonly")
+      try Data("read-only".utf8).write(to: other)
+      try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: other.path)
+      let acl = Process()
+      acl.executableURL = URL(fileURLWithPath: "/bin/chmod")
+      acl.arguments = ["+a", "everyone deny write", file.path]
+      try acl.run()
+      acl.waitUntilExit()
+      try check(acl.terminationStatus == 0, "Batch ACL fixture installed")
+      let result = FileActions.transfer([file, other], to: target, move: false)
+      try check(result.errors.isEmpty && result.changes.count == 2, "Batch preserves metadata without warnings")
+      try check(try aclText(dest) == aclText(file) && dates(dest) == dates(file), "Batch copy preserves explicit ACL and dates")
+      let copy = target.appendingPathComponent(other.lastPathComponent)
+      let attributes = try fm.attributesOfItem(atPath: copy.path)
+      try check((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o444, "Batch copy remains read-only")
+      try check(try Data(contentsOf: dest) == Data(contentsOf: file) && Data(contentsOf: copy) == Data(contentsOf: other), "Batch copies original bytes")
+    }
     for descriptor in [false,true] {
       let(file,target,dest)=try fixture("explicit-acl-\(descriptor)")
       let chmod=Process();chmod.executableURL=URL(fileURLWithPath:"/bin/chmod");chmod.arguments=["+a","everyone deny write",file.path]

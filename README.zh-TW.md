@@ -6,7 +6,7 @@
   <p>一款原生 macOS 檔案管理器，讓熟悉的 Windows 檔案管理習慣，在 Mac 上延續。<br>從工作文件到生活照片，為每天與檔案打交道的你而做。</p>
   <p>
     <a href="#下載與安裝"><strong>一鍵安裝</strong></a> &nbsp;·&nbsp;
-    <a href="#日常所需觸手可及">功能一覽</a> &nbsp;·&nbsp;
+    <a href="#功能亮點">功能一覽</a> &nbsp;·&nbsp;
     <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases">更新紀錄</a>
   </p>
   <p>
@@ -20,147 +20,108 @@
 
 <br>
 
-![Mac Explorer 介面預覽](docs/images/explorer-light-0.1.53.png)
-
-<p align="center"><sub>圖示為早期版本，目前版本介面以實際應用程式為準。</sub></p>
-
-換到 Mac，有很多值得喜歡的新體驗，也有一些早已順手的習慣：沿著目錄樹找檔案，複製一段路徑直達目的地，在幾個資料夾之間剪下、貼上。Mac Explorer 希望把這些習慣延續下來，讓你把注意力留給手邊的事情。
-
-無論是整理一週的下載、挑選旅行照片，還是在多個專案之間切換，你都可以用熟悉的方式開始，再慢慢把檢視、工具列和快速鍵調整成自己的樣子。
-
-<table>
-  <tr>
-    <td align="center" width="112"><a href="https://llm.ching-jade.com/home"><img src="docs/images/qingyu-api-logo.png" width="72" alt="青玉 API"></a></td>
-    <td>
-      <strong>青玉 API</strong><br>
-      這是我們自己的 AI API 轉接站，主打便宜又能用得多，歡迎跟其他家比價。不管是寫程式、跑腳本，還是處理日常工作，想用就用，不用心疼。<br>
-      <a href="https://llm.ching-jade.com/home"><strong>用不用都可以先點進來看看價格～</strong></a>
-    </td>
-  </tr>
-</table>
+<img src="docs/images/showcase/zh-TW-hero-light.webp" width="100%" alt="旅行照片資料夾：三個分頁、樹狀目錄、照片縮圖和詳細資訊窗格">
 
 ## 下載與安裝
 
-開啟「終端機」，執行：
+**安裝與更新只需同一行指令。** 在「終端機」執行即可安裝最新正式版。已安裝舊版？先結束 Mac Explorer，再執行一次。
 
 ```sh
 mac_explorer_installer=$(curl -fsSL https://raw.githubusercontent.com/qixiaoyu27/Mac-Explorer/refs/heads/main/native/scripts/install-native.sh) && /bin/bash -c "$mac_explorer_installer" -- --install-and-open
 ```
 
-終端機會提示 Mac Explorer 未經 Apple 公證。輸入 `y` 並按下 Return，安裝程式會驗證下載套件，只移除本次安裝的 Mac Explorer 的下載隔離標記，然後自動開啟應用程式。已安裝相同版本但無法開啟時，也可以執行這條指令重新安裝。更新前請先結束應用程式，個人檔案和偏好設定會保留。
+Mac Explorer 未經 Apple 公證。輸入 `y` 確認後，[安裝指令稿](https://github.com/qixiaoyu27/Mac-Explorer/blob/main/native/scripts/install-native.sh)會驗證 SHA-256，僅移除本次安裝副本的下載隔離標記，然後開啟應用程式。
 
-<sub>支援 macOS 13 及以上 · Apple Silicon（M 系列）。</sub>
-
-<details>
-<summary>也可以手動安裝 DMG</summary>
-
-1. 前往 [下載頁面](https://github.com/qixiaoyu27/Mac-Explorer/releases/latest)，選擇 **DMG** 安裝套件。
-2. 開啟 DMG，將 **Mac Explorer** 拖入 **Applications（應用程式）**。更新時請先結束舊版本。
-3. 開啟應用程式。若 macOS 因未經公證而阻止開啟，請確認下載來源後，在「系統設定 → 隱私權與安全性」中允許開啟。
-
-</details>
-
-<details>
-<summary>從早期版本升級</summary>
-
-從早期 Electron 版升級時，執行上方指令即可。舊版應用程式內的更新器無法自動完成此次遷移。
-
-個人檔案不受影響。外觀、快速鍵和視窗工作階段等偏好需要重新設定；喜好項目可透過「設定 → 一般 → 從 Finder 匯入喜好項目」重新匯入。
-
-</details>
-
-## 日常所需，觸手可及
-
-檔案管理貫穿一天裡許多細小的時刻。找到剛下載的附件，確認一份文件，把整理好的資料交給同事——這些小事，值得一套順手的工具。
+## 功能亮點
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>瀏覽，井然有序</h3>
-      <p>資料在下載目錄，成品在專案資料夾，參考內容又放在另一處。用多個分頁保留各自的位置，沿目錄樹瀏覽，或輸入路徑直達目的地。</p>
-      <p>把常用資料夾釘選到快速存取，也能匯入 Finder 喜好項目，讓熟悉的位置隨手可達。</p>
+      <img src="docs/images/showcase/zh-TW-finder.webp" width="100%" alt="從 Finder 匯入喜好項目和伺服器">
+      <p><strong>從 Finder 匯入喜好項目和伺服器</strong><br>常用資料夾直接加入「快速存取」，收藏的 SMB 伺服器則出現在「網路」頁。保留原有的釘選項目，不會自動連線。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>檢視，恰到好處</h3>
-      <p>挑照片時看大圖示，整理文件時看名稱、日期和大小。八種檢視適應不同內容，每個資料夾記住自己的配置與排序。</p>
-      <p>不確定是不是要找的檔案？按下空白鍵快速預覽，看過之後再決定。</p>
+      <img src="docs/images/showcase/zh-TW-regex.webp" width="100%" alt="用正規表示式找檔案">
+      <p><strong>用正規表示式找檔案</strong><br>切換到正規表示式模式，輸入 <code>\.(jpg|heic)$</code>，就能在子資料夾中找出這兩種照片。也支援純文字、萬用字元、日期與大小篩選。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>整理，順手完成</h3>
-      <p>把零散的下載歸檔，為文件改個清楚的名稱，將準備好的資料打包。剪下、貼上、拖放、重新命名與復原，延續熟悉的操作順序。</p>
-      <p>收到壓縮檔時，先瀏覽內容再決定解壓縮；需要分享時，也可以直接建立 ZIP。</p>
+      <img src="docs/images/showcase/zh-TW-keys.webp" width="100%" alt="自訂快速鍵">
+      <p><strong>自訂快速鍵</strong><br>剪下貼上可以用 Ctrl，也可以用 ⌘。直接按下偏好的組合鍵，遇到衝突會收到提示，也能逐一還原預設值。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>習慣，由你定義</h3>
-      <p>喜歡明亮清晰，或習慣深色環境，都可以選擇，也可以跟隨系統。簡體中文、繁體中文與英文，讓介面用你熟悉的語言表達。</p>
-      <p>將常用操作留在工具列，把快速鍵調成順手的組合，讓工具配合你的節奏。</p>
+      <img src="docs/images/showcase/zh-TW-motion.webp" width="100%" alt="可獨立開關的原生動畫">
+      <p><strong>可獨立開關的原生動畫</strong><br>切換分頁、開啟窗格時，原生彈簧動畫讓畫面平順過渡。偏好立即切換？在「外觀」關閉動畫，不影響其他應用程式。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>不同位置，一處瀏覽</h3>
-      <p>本機文件、iCloud Drive、外接磁碟和網路共享，各有各的用途。用熟悉的導覽方式存取這些位置，減少來回尋找入口。</p>
-      <p>從個人資料到共享資料夾，讓日常整理有一個清晰的起點。</p>
+      <img src="docs/images/showcase/zh-TW-terminal.webp" width="100%" alt="用慣用的終端機開啟目前資料夾">
+      <p><strong>用慣用的終端機開啟目前資料夾</strong><br>選用 Terminal、Warp、iTerm2 或 Ghostty，把終端機按鈕加入工具列。也能指定其他支援開啟資料夾的終端機應用程式。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>專案細節，隨時查看</h3>
-      <p>處理程式碼專案時，透過 Git / SVN 整合查看檔案狀態與差異，依需要完成版本管理操作。</p>
-      <p>不需要這些功能時，可以關閉偵測，將注意力留給眼前的檔案。</p>
+      <img src="docs/images/showcase/zh-TW-git.webp" width="100%" alt="Git 和 SVN 整合">
+      <p><strong>Git 和 SVN 整合</strong><br>檔案和上層資料夾都有狀態標記。按右鍵即可查看差異、暫存或提交變更。使用時須安裝對應的 Git 或 SVN 命令列工具。</p>
     </td>
   </tr>
 </table>
 
-<br>
+<sub>原生介面離屏截圖，使用範例檔案。桌布與旅遊照片由 AI 生成。</sub>
 
-## 熟悉，也尊重你的選擇
+### 兩套快速鍵，不用切換
 
-### 和 Finder 一起，各得其所
+按 `Ctrl+L` 直接貼上 Windows 共用路徑 `\\server\share`。在分頁間剪下貼上檔案，按空白鍵快速查看。每個資料夾都會記住檢視方式、排序和欄寬。
 
-你可以繼續使用 Finder，也可以在需要目錄樹、多分頁或熟悉的剪下貼上流程時開啟 Mac Explorer。它們可以共存，不必一次改變所有習慣。資料夾存取權限仍由 macOS 管理，系統整合功能由你主動開啟。
+| 操作 | Windows 習慣 | Mac 習慣 |
+| :--- | :--- | :--- |
+| 剪下、貼上 | `Ctrl+X`、`Ctrl+V` | `⌘X`、`⌘V` |
+| 編輯位址列 | `Alt+D` 或 `Ctrl+L` | `⇧⌘G` |
+| 回到上層 | `Alt+↑` | `⌘↑` |
+| 新增分頁 | `Ctrl+T` | `⌘T` |
+| 重新命名 | `F2` | `Return` |
 
-### 認真對待每一次整理
+## 效能實測
 
-檔案裡裝著工作成果，也可能是只拍過一次的照片。一般刪除會移至系統垃圾桶；複製、移動與解壓縮遇到同名檔案時，不會默默覆寫。處理檔案時，讓結果清楚、讓必要的確認被看見，是我們看重的基本體驗。
+<p align="center"><sub>效能最佳化分支實測 · 非正式版</sub></p>
 
-### 免費開源，一起慢慢打磨
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="25%"><strong>11.3&#8239;ms</strong><br><sub>讀取一萬項</sub></td>
+    <td align="center" valign="top" width="25%"><strong>1.49&#8239;s</strong><br><sub>複製 2 萬個檔案</sub></td>
+    <td align="center" valign="top" width="25%"><strong>0.97&#8239;s</strong><br><sub>同卷宗移動 2 萬個檔案</sub></td>
+    <td align="center" valign="top" width="25%"><strong>7.44×</strong><br><sub>23 項測試綜合加速</sub></td>
+  </tr>
+</table>
 
-你可以自由使用，也可以查看原始碼、提出改進或參與開發。一處不順手的互動、一則不夠清楚的提示，都值得被認真討論。我們希望在這些具體的小事裡，讓 Mac Explorer 越來越好用。
+在「性能优化」分支上，**全選並複製 20,000 個檔案，從 15.58 秒縮短至 1.49 秒**。複製整個資料夾是另一項測試：同樣是 20,000 個檔案，分布在 200 個子資料夾中，耗時從 5.51 秒降至 1.90 秒。
 
-<details>
-<summary>常用快速鍵</summary>
+![兩萬個檔案的操作時間中位數：複製從 15.58 秒降至 1.49 秒，同卷宗移動從 5.42 秒降至 0.97 秒，移到隔離垃圾桶從 6.16 秒降至 0.92 秒，清空從 4.36 秒降至 0.39 秒。](docs/images/perf/file-operations.svg)
 
-| 操作 | 快速鍵 |
-| --- | --- |
-| 複製 / 剪下 / 貼上 | ⌘C / ⌘X / ⌘V |
-| 新增分頁 | ⌘T |
-| 前往資料夾 | ⇧⌘G |
-| 搜尋 | ⌘F |
-| 重新命名 | Return 或 F2 |
-| 快速查看 | Space |
-| 移至垃圾桶 | ⌘⌫ |
-| 開啟設定 | ⌘, |
+<sub>Apple M6 · 24 GiB · 內建 APFS SSD · 每個檔案 4 KiB · 每項測試取 2–3 次的中位數。比較本分支關閉最佳化（B0）與開啟全部最佳化（C7）的結果，使用隔離垃圾桶，未測試 Finder 視窗或實體 NAS。</sub>
 
-更多操作與自訂選項可在應用程式選單和設定中查看。
+日常瀏覽也做了獨立測試。讀取含 10,000 個項目的目錄，耗時從 **71.3 ms 降至 11.3 ms**。相較於未修改的 v1.15.0，23 項測試的加速比幾何平均值為 **7.44 倍**。
 
-</details>
+[完整實驗報告與圖表](docs/PERFORMANCE_BENCHMARK.md) &nbsp; · &nbsp; [瀏覽與搜尋基準](native/scripts/perf-bench.py) &nbsp; · &nbsp; [批次檔案操作基準](native/scripts/perf-bench-20k.py)
 
-## 意見回饋與參與
+## 常見問題
 
-如果某個步驟讓你停下來想了想，或某個熟悉的操作還不夠順手，歡迎 [告訴我們](https://github.com/qixiaoyu27/Mac-Explorer/issues)。描述你當時想做什麼、遇到了什麼，會幫助我們理解問題；回報問題時，請附上應用程式與 macOS 版本、重現步驟，並隱去私人資訊。
+**會取代 Finder 嗎？** 不會。兩者可以同時使用，只有在你確認後才會變更預設檔案檢視器。你也可以在設定中恢復使用 Finder。
 
-也歡迎參與程式碼、測試和文件改進，相關說明見 [開發文件](native/README.md) 與 [貢獻約定](AGENTS.md)。感謝每一位願意花時間試用、回饋和貢獻的人，讓這個專案一點點變得更完善。
+**遇到同名檔案怎麼辦？** 複製、移動與解壓縮時不會逕自覆寫現有檔案。一般刪除的本機檔案會移到垃圾桶，可從那裡還原。
 
-<details>
-<summary>版本策略</summary>
+## 參與專案
 
-<a id="版本策略"></a>
+[回報問題或提出建議](https://github.com/qixiaoyu27/Mac-Explorer/issues/new/choose) · [貢獻指南](CONTRIBUTING.md) · [本機建置與測試](native/README.md)
 
-採用 SemVer：相容修復更新 PATCH，相容功能更新 MINOR，不相容變更更新 MAJOR。版本號僅在正式發布到 GitHub 時更新，日常開發、測試和本機建置不遞增；已發布版本、tag 和附件不覆寫。
+### 版本策略
 
-</details>
+遵循 SemVer：相容修正更新 PATCH，相容的新功能更新 MINOR，不相容的變更更新 MAJOR。僅在正式發行時遞增版本號，不覆寫已發布的版本、標籤或附件。
 
 ---
 
-[AGPL-3.0 開源授權](LICENSE) · 介面圖示包含 [Lucide artwork（ISC）](native/ICON-LICENSE.txt)
+<a href="https://llm.ching-jade.com/home"><img src="docs/images/qingyu-api-logo.png" width="44" align="left" alt=""></a>
+**[青玉 API](https://llm.ching-jade.com/home)** · 作者自己的 AI API 中繼站，非贊助。<br>
+提供多種模型與線路，[查看價格](https://llm.ching-jade.com/home)。
+
+[AGPL-3.0](LICENSE) &nbsp; · &nbsp; [Lucide 圖示授權（ISC）](native/ICON-LICENSE.txt) &nbsp; · &nbsp; [更新記錄](https://github.com/qixiaoyu27/Mac-Explorer/releases) &nbsp; · &nbsp; [Star 歷史](https://www.star-history.com/#qixiaoyu27/Mac-Explorer&Date)

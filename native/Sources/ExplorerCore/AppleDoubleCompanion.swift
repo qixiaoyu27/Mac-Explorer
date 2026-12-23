@@ -10,14 +10,20 @@ enum AppleDoubleCompanion {
     guard fstatfs(directory, &filesystem) == 0 else { throw VerifiedTransfer.posix() }
     return withUnsafePointer(to: &filesystem.f_fstypename) { $0.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) == "smbfs" } }
   }
-  static func stamp(in directory: Int32, primary: String, reader: ((Int32, UnsafeMutableRawPointer, Int, off_t) -> Int)? = nil) throws -> TransferStamp? {
+  static func stamp(in directory: Int32, primary: String, knownUsesSidecars: Bool? = nil, reader: ((Int32, UnsafeMutableRawPointer, Int, off_t) -> Int)? = nil) throws -> TransferStamp? {
+    if PerfConfig.o6UIAndTransferTightening, let knownUsesSidecars, !knownUsesSidecars, reader == nil {
+      return nil
+    }
     let name = "._" + primary
     guard name.utf8.count <= Int(NAME_MAX) else { return nil }
     var info = stat()
     guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
       if errno == ENOENT { return nil }; throw VerifiedTransfer.posix()
     }
-    let precision = try usesSidecars(directory) ? 100 : 1
+    let sidecars: Bool
+    if let knownUsesSidecars { sidecars = knownUsesSidecars }
+    else { sidecars = try usesSidecars(directory) }
+    let precision = sidecars ? 100 : 1
     var before = TransferStamp(info, precision: precision)
     guard before.type == S_IFREG, before.size >= 26 else { return nil }
     let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -62,18 +68,24 @@ enum AppleDoubleCompanion {
     return before
   }
 
-  static func isMetadata(_ name: String, in directory: Int32) throws -> Bool {
+  static func isMetadata(_ name: String, in directory: Int32, knownUsesSidecars: Bool? = nil) throws -> Bool {
     guard name.hasPrefix("._"), name.count > 2 else { return false }
-    guard try usesSidecars(directory) else { return false }
+    let sidecars: Bool
+    if let knownUsesSidecars { sidecars = knownUsesSidecars }
+    else { sidecars = try usesSidecars(directory) }
+    guard sidecars else { return false }
     let primary = String(name.dropFirst(2))
     var info = stat()
     guard fstatat(directory, primary, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
-    return try stamp(in: directory, primary: primary) != nil
+    return try stamp(in: directory, primary: primary, knownUsesSidecars: sidecars) != nil
   }
 
-  static func remove(in directory: Int32, primary: String, expected: TransferStamp?) throws {
+  static func remove(in directory: Int32, primary: String, expected: TransferStamp?, knownUsesSidecars: Bool? = nil) throws {
     guard let expected else { return }
-    guard try usesSidecars(directory) else { return }
+    let sidecars: Bool
+    if let knownUsesSidecars { sidecars = knownUsesSidecars }
+    else { sidecars = try usesSidecars(directory) }
+    guard sidecars else { return }
     var info = stat()
     let name = "._" + primary
     if fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) != 0 {

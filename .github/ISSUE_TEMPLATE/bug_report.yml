@@ -1,0 +1,57 @@
+name: 错误报告 / Bug report
+description: 报告崩溃、错误行为或性能回退。Report a crash, unexpected behavior or slowdown.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有 Issue。不要公开凭据、私人路径或服务器地址。疑似数据丢失时，请勿在原文件上重试。
+        Search existing issues first. Redact credentials, private paths and server addresses. If data loss is possible, do not retry with the original files.
+  - type: input
+    id: version
+    attributes:
+      label: Mac Explorer 版本 / App version
+      placeholder: v1.15.0 或 commit SHA
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS 版本和芯片 / macOS version and chip
+      placeholder: macOS 15.6, Apple M2
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: 发生位置 / Location
+      options:
+        - 本机磁盘 / Local disk
+        - 外接磁盘 / External drive
+        - iCloud Drive
+        - 网络共享 / SMB or NAS
+        - 其他或无关 / Other or not applicable
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 请使用示例文件名，注明出现频率。Use sample names and note how often this happens.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果 / Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / Actual behavior
+      description: 可附脱敏的错误信息、截图或录屏。Include redacted errors, screenshots or recordings if helpful.
+    validations:
+      required: true

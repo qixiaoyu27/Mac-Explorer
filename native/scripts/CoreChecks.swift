@@ -114,8 +114,20 @@ struct CoreValidation {
       try check(result.map(\.url) == (ascending ? sameNames.reversed().map(\.url) : sameNames.map(\.url)), "Created equal names use literal paths")
     }
     let kinds = [entry("z.txt"), entry("z.jpg"), entry("a.txt"), entry("a.jpg")]
-    try check(names(kinds, sort: .kind) == ["a.txt", "z.txt", "a.jpg", "z.jpg"], "Localized kind ascending")
-    try check(names(kinds, sort: .kind, ascending: false) == ["z.jpg", "a.jpg", "z.txt", "a.txt"], "Localized kind descending")
+    // The standalone fixture uses source labels. Han and Latin scripts
+    // collate in different orders under Chinese and English locales.
+    do {
+      let savedMode = NativeLanguage.mode
+      defer { NativeLanguage.mode = savedMode }
+      for (mode, expected) in [
+        ("zh-CN", ["a.txt", "z.txt", "a.jpg", "z.jpg"]),
+        ("en", ["a.jpg", "z.jpg", "a.txt", "z.txt"])
+      ] {
+        NativeLanguage.mode = mode
+        try check(names(kinds, sort: .kind) == expected, "Localized kind ascending (\(mode))")
+        try check(names(kinds, sort: .kind, ascending: false) == Array(expected.reversed()), "Localized kind descending (\(mode))")
+      }
+    }
     let ties = [entry("Résumé.txt", path: "c/Résumé.txt"), entry("resume.txt", path: "a/resume.txt"), entry("RESUME.txt", path: "b/RESUME.txt")]
     for sort in EntrySort.allCases {
       let ascending = EntryQuery.apply(ties, showHidden: true, query: "", sort: sort, ascending: true)
@@ -146,6 +158,50 @@ struct CoreValidation {
       try manager.destinationOfSymbolicLink(atPath: root.appendingPathComponent($0).path)
     }
     try check(afterLinks == beforeLinks, "Fixture links preserved")
+    for pair in [["z.01", "a.1"], ["z.a", "a.á"], ["z.e", "a.é"]] {
+      let values = pair.map { entry($0) }
+      for ascending in [true, false] {
+        let expected = ascending ? Array(pair.reversed()) : pair
+        try check(names(values, sort: .kind, ascending: ascending) == expected, "Equal kind ranks use filename")
+        try check(names(values.reversed(), sort: .kind, ascending: ascending) == expected, "Kind ties ignore input order")
+      }
+    }
+
+    let searchRoot = root.appendingPathComponent("search-tests", isDirectory: true)
+    try manager.createDirectory(at: searchRoot, withIntermediateDirectories: false)
+    let star = searchRoot.appendingPathComponent("*foo.txt")
+    try payload.write(to: star)
+    let epoch = Date(timeIntervalSince1970: 0)
+    try manager.setAttributes([.modificationDate: epoch], ofItemAtPath: star.path)
+    let wildcard = try FileSearch.search(in: searchRoot, query: "*.txt", showHidden: false, mode: .wildcard)
+    try check(wildcard.entries.map(\.name) == ["*foo.txt"], "Wildcard consumes a literal star and subsequent bytes")
+    try check(try DirectoryReader.read(searchRoot).entries.first?.modified == epoch, "Unix epoch is a valid modification date")
+    for suffix in ["app", "framework", "xcodeproj", "xcworkspace", "bundle", "unknown-extension"] {
+      let folder = searchRoot.appendingPathComponent("Test." + suffix, isDirectory: true)
+      try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+      let name = "inside-" + suffix
+      try payload.write(to: folder.appendingPathComponent(name))
+      let systemPackage = try folder.resourceValues(forKeys: [.isPackageKey]).isPackage ?? false
+      let item = try DirectoryReader.read(searchRoot).entries.first { $0.name == folder.lastPathComponent }
+      try check(item?.isPackage == systemPackage, "Package status follows Foundation for " + suffix)
+      let matches = try FileSearch.search(in: searchRoot, query: name, showHidden: false, mode: .wildcard)
+      try check(matches.entries.count == (systemPackage ? 0 : 1), "Search uses the same package boundary for " + suffix)
+    }
+
+    let big = root.appendingPathComponent("search-budget", isDirectory: true)
+    try manager.createDirectory(at: big, withIntermediateDirectories: false)
+    for i in 0..<30_010 {
+      try Data().write(to: big.appendingPathComponent("item-\(i)", isDirectory: false))
+    }
+    let order = try DirectoryReader.read(big).entries
+    try check(order.count == 30_010, "Search budget fixture populated")
+    let pattern = "^(" + order.suffix(11).map(\.name).joined(separator: "|") + ")$"
+    let boundary = try FileSearch.search(in: big, query: pattern, showHidden: false, mode: .regex)
+    try check(boundary.truncated && boundary.entries.map(\.name) == [order[29_999].name], "Stop exactly at visit 30,000 inside one directory")
+    let limited = try FileSearch.search(in: big, query: "item-", showHidden: false)
+    try check(limited.truncated && limited.entries.count == 1_000, "Match budget stops a single large directory")
+    let parallel = try FileSearch.search(in: root, query: "no-such-entry", showHidden: true)
+    try check(parallel.truncated && parallel.entries.isEmpty, "Parallel scans share a single visit budget")
     print("PASS: \(count) standalone ExplorerCore assertions (not XCTest).")
   }
 }

@@ -67,8 +67,15 @@ public final class FileTransferControl: @unchecked Sendable {
     lock.lock(); let depth = timingDepth; lock.unlock()
     onTiming?(FileTransferTiming(stage: stage, seconds: max(0, seconds), depth: depth, succeeded: succeeded, metrics: metrics))
   }
+  internal var hasProgressObserver: Bool { onProgress != nil }
+  internal var hasProblemHandler: Bool { onProblem != nil }
+  internal var hasTimingOrPhaseObserver: Bool { onTiming != nil || onPhase != nil }
+
   public static func measure<T>(_ control: FileTransferControl?, _ stage: String, phase: FileTransferPhase, _ body: () throws -> T) rethrows -> T {
     guard let control else { return try body() }
+    if PerfConfig.o7BatchTransferAndTrash && !control.hasTimingOrPhaseObserver {
+      return try body()
+    }
     control.setPhase(phase)
     control.lock.lock(); let depth = control.timingDepth; control.timingDepth += 1; control.lock.unlock()
     let start = ProcessInfo.processInfo.systemUptime
@@ -89,6 +96,7 @@ public final class FileTransferControl: @unchecked Sendable {
     lock.lock(); defer { lock.unlock() }; return serverSideSources.contains { $0.path == source.path || $0.path.hasPrefix(source.path + "/") }
   }
   func report(_ source: URL, completed: Int64, total: Int64, mode: FileTransferMode = .system) {
+    if PerfConfig.o7BatchTransferAndTrash && onProgress == nil { return }
     let now = Date(), observed = ProcessInfo.processInfo.systemUptime
     lock.lock()
     let speed = rate.sample(source: source, mode: mode, completed: completed, at: observed)
@@ -151,10 +159,21 @@ enum NativeTransferCopy {
       return COPYFILE_QUIT
     }
     if what == COPYFILE_COPY_DATA, let state {
+      if PerfConfig.o7BatchTransferAndTrash && value.control?.hasProgressObserver != true {
+        if value.control?.hasTimingOrPhaseObserver == true {
+          value.control?.setPhase(.copying)
+        }
+        return COPYFILE_CONTINUE
+      }
       var copied: off_t = 0
       if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 {
         let path = source.map { String(cString: $0) } ?? value.source.path
-        value.completed += max(0, copied - (value.files[path] ?? 0)); value.files[path] = copied
+        value.completed += max(0, copied - (value.files[path] ?? 0))
+        if PerfConfig.o7BatchTransferAndTrash && stage == COPYFILE_FINISH {
+          value.files.removeValue(forKey: path)
+        } else {
+          value.files[path] = copied
+        }
         value.control?.setPhase(.copying)
         value.control?.report(value.source, completed: min(value.completed, value.total), total: value.total)
         if value.total > 0 && value.completed >= value.total { value.control?.setPhase(.properties) }
@@ -162,12 +181,12 @@ enum NativeTransferCopy {
     }
     return COPYFILE_CONTINUE
   }
-  static func copy(_ source: URL, to destination: URL, total: Int64, control: FileTransferControl?, moving: Bool) throws -> Bool {
-    try run(source, to: destination, total: total, control: control, moving: moving, descriptors: nil, hooks: Hooks())
+  static func copy(_ source: URL, to destination: URL, total: Int64, control: FileTransferControl?, moving: Bool, recursive: Bool = true) throws -> Bool {
+    try run(source, to: destination, total: total, control: control, moving: moving, descriptors: nil, hooks: Hooks(), recursive: recursive)
   }
   /// The caller exclusively creates and holds the destination; fcopyfile cannot replace a path.
   static func copyDescriptors(_ source: Int32, to destination: Int32, sourceURL: URL, destinationURL: URL, total: Int64, control: FileTransferControl?, moving: Bool, link: Bool, hooks: Hooks = Hooks()) throws -> Bool {
-    try run(sourceURL, to: destinationURL, total: total, control: control, moving: moving, descriptors: (source, destination, link), hooks: hooks)
+    try run(sourceURL, to: destinationURL, total: total, control: control, moving: moving, descriptors: (source, destination, link), hooks: hooks, recursive: true)
   }
   static func explicitACL(_ descriptor: Int32) throws -> String? {
     guard let acl = acl_get_fd_np(descriptor, ACL_TYPE_EXTENDED) else {
@@ -194,7 +213,7 @@ enum NativeTransferCopy {
     defer { acl_free(text) }
     return String(cString: text)
   }
-  private static func run(_ source: URL, to destination: URL, total: Int64, control: FileTransferControl?, moving: Bool, descriptors: (Int32, Int32, Bool)?, hooks: Hooks) throws -> Bool {
+  private static func run(_ source: URL, to destination: URL, total: Int64, control: FileTransferControl?, moving: Bool, descriptors: (Int32, Int32, Bool)?, hooks: Hooks, recursive: Bool) throws -> Bool {
     try control?.check()
     var serverSide = false
     if let (from, to, link) = descriptors, !link, total > 0, let control, let provider = control.serverSideCopy,
@@ -213,7 +232,8 @@ enum NativeTransferCopy {
     guard copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), pointer) == 0,
           copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), context) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
     // No COPYFILE_MOVE: the transfer owns the separate, guarded source-cleanup step.
-    let flags = copyfile_flags_t(COPYFILE_DATA | COPYFILE_STAT | COPYFILE_XATTR | COPYFILE_ACL | COPYFILE_RECURSIVE | COPYFILE_EXCL | COPYFILE_NOFOLLOW | COPYFILE_CLONE)
+    let recursiveBit: Int32 = recursive ? COPYFILE_RECURSIVE : 0
+    let flags = copyfile_flags_t(COPYFILE_DATA | COPYFILE_STAT | COPYFILE_XATTR | COPYFILE_ACL | recursiveBit | COPYFILE_EXCL | COPYFILE_NOFOLLOW | COPYFILE_CLONE)
     if !serverSide { control?.setPhase(.copying); control?.report(source, completed: 0, total: total) }
     func invoke(_ flags: copyfile_flags_t) -> Int32 {
       withExtendedLifetime(value) {

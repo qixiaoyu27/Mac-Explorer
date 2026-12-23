@@ -468,40 +468,113 @@ func symbol(_ name: String, description: String) -> NSImage? { NSImage(systemSym
 final class IconLoader {
   static let shared = IconLoader()
   private let cache = NSCache<NSString, NSImage>()
+  private let typeCache = NSCache<NSString, NSImage>()
   private let service = NativeIconService()
   private var pending: [String: [(UUID, (NSImage) -> Void)]] = [:]
-  private var sources: [String: (String, Int)] = [:]
+  private var sources: [String: (path: String, pixels: Int, extLower: String, typeKey: String?)] = [:]
   private var queue: [String] = []
   private var scheduled = false
   private var inFlight = 0
   private(set) var loads = 0
   var isIdle: Bool { queue.isEmpty && !scheduled && inFlight == 0 }
-  init() { cache.countLimit = 512 }
-  func clear() { cache.removeAllObjects() }
+  init() {
+    cache.countLimit = 512
+    cache.totalCostLimit = 64 * 1024 * 1024
+    typeCache.countLimit = 256
+    typeCache.totalCostLimit = 16 * 1024 * 1024
+  }
+  func clear() {
+    cache.removeAllObjects()
+    typeCache.removeAllObjects()
+    NativeInProcessIconRenderer.invalidateExtensionBindings()
+  }
+  func invalidateExtensionBindings() {
+    NativeInProcessIconRenderer.invalidateExtensionBindings()
+  }
   func request(_ entry: FileEntry, pixels: Int, completion: @escaping (NSImage) -> Void) -> () -> Void {
-    // A retained file URL can keep its previous Launch Services binding cached.
-    let application = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: entry.url.path))?.path ?? ""
-    let key = "\(entry.url.path)|\(entry.modified?.timeIntervalSince1970 ?? 0)|\(pixels)|\(application)"
-    if let image = cache.object(forKey: key as NSString) { completion(image); return {} }
+    if !PerfConfig.o4NativeIconPipeline {
+      // Baseline path: synchronous LaunchServices urlForApplication + external file-icon subprocess
+      let application = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: entry.url.path))?.path ?? ""
+      let key = "\(entry.url.path)|\(entry.modified?.timeIntervalSince1970 ?? 0)|\(pixels)|\(application)"
+      if let image = cache.object(forKey: key as NSString) { completion(image); return {} }
+      let id = UUID()
+      if pending[key] == nil { queue.append(key); pending[key] = []; sources[key] = (entry.url.path, pixels, "", nil) }
+      pending[key, default: []].append((id, completion)); schedule()
+      return { [weak self] in self?.pending[key]?.removeAll { $0.0 == id } }
+    }
+
+    // O4 optimized path: fast getxattr binding + L1/L2 cache + in-process concurrent renderer + LIFO scheduling
+    let extLower = entry.url.pathExtension.lowercased()
+    let binding = NativeInProcessIconRenderer.bindingSignature(for: entry.url.path, extLower: extLower)
+    let key = "\(entry.url.path)|\(entry.modified?.timeIntervalSince1970 ?? 0)|\(pixels)|\(binding)"
+    if let image = cache.object(forKey: key as NSString) {
+      completion(image)
+      return {}
+    }
+
+    let perFile = NativeInProcessIconRenderer.needsPerFileRender(
+      extLower: extLower,
+      isPackage: entry.isPackage,
+      isSymbolicLink: entry.isSymbolicLink
+    )
+    let typeKey: String? = perFile ? nil : "\(extLower)|\(pixels)|\(binding)"
+    if let typeKey, let sharedIcon = typeCache.object(forKey: typeKey as NSString) {
+      // L2 shared type-icon hit: avoid duplicate render & subprocess IPC, populate L1
+      let cost = pixels * pixels * 4
+      cache.setObject(sharedIcon, forKey: key as NSString, cost: cost)
+      loads += 1
+      completion(sharedIcon)
+      return {}
+    }
+
     let id = UUID()
-    if pending[key] == nil { queue.append(key); pending[key] = []; sources[key] = (entry.url.path, pixels) }
-    pending[key, default: []].append((id, completion)); schedule()
+    if pending[key] == nil {
+      queue.append(key)
+      pending[key] = []
+      sources[key] = (entry.url.path, pixels, extLower, typeKey)
+    }
+    pending[key, default: []].append((id, completion))
+    schedule()
     return { [weak self] in self?.pending[key]?.removeAll { $0.0 == id } }
   }
   private func schedule() {
-    guard !scheduled, !queue.isEmpty, inFlight < 4 else { return }; scheduled = true
+    let maxConcurrency = PerfConfig.o4NativeIconPipeline ? 6 : 4
+    guard !scheduled, !queue.isEmpty, inFlight < maxConcurrency else { return }; scheduled = true
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }; self.scheduled = false
-      while self.inFlight < 4 && !self.queue.isEmpty {
-        let key = self.queue.removeFirst()
+      let limit = PerfConfig.o4NativeIconPipeline ? 6 : 4
+      while self.inFlight < limit && !self.queue.isEmpty {
+        // O4 uses LIFO (most recently requested / visible items first); baseline uses FIFO
+        let key = PerfConfig.o4NativeIconPipeline ? self.queue.removeLast() : self.queue.removeFirst()
         guard let source = self.sources.removeValue(forKey: key), !(self.pending[key] ?? []).isEmpty else { self.pending.removeValue(forKey: key); continue }
-        self.inFlight += 1; self.loads += 1
-        self.service.request(path: source.0, pixels: source.1) { [weak self] result in
-          guard let self else { return }
-          let image = result ?? NSWorkspace.shared.icon(forFile: source.0)
-          self.cache.setObject(image, forKey: key as NSString)
+        if PerfConfig.o4NativeIconPipeline, let typeKey = source.typeKey, let sharedIcon = self.typeCache.object(forKey: typeKey as NSString) {
+          let cost = source.pixels * source.pixels * 4
+          self.cache.setObject(sharedIcon, forKey: key as NSString, cost: cost)
+          self.loads += 1
           let callbacks = self.pending.removeValue(forKey: key) ?? []
-          self.inFlight -= 1; callbacks.forEach { $0.1(image) }; self.schedule()
+          callbacks.forEach { $0.1(sharedIcon) }
+          continue
+        }
+        self.inFlight += 1; self.loads += 1
+        if PerfConfig.o4NativeIconPipeline {
+          NativeInProcessIconRenderer.renderAsync(path: source.path, extLower: source.extLower, pixels: source.pixels) { [weak self] image in
+            guard let self else { return }
+            let cost = source.pixels * source.pixels * 4
+            self.cache.setObject(image, forKey: key as NSString, cost: cost)
+            if let typeKey = source.typeKey {
+              self.typeCache.setObject(image, forKey: typeKey as NSString, cost: cost)
+            }
+            let callbacks = self.pending.removeValue(forKey: key) ?? []
+            self.inFlight -= 1; callbacks.forEach { $0.1(image) }; self.schedule()
+          }
+        } else {
+          self.service.request(path: source.path, pixels: source.pixels) { [weak self] result in
+            guard let self else { return }
+            let image = result ?? NSWorkspace.shared.icon(forFile: source.path)
+            self.cache.setObject(image, forKey: key as NSString)
+            let callbacks = self.pending.removeValue(forKey: key) ?? []
+            self.inFlight -= 1; callbacks.forEach { $0.1(image) }; self.schedule()
+          }
         }
       }
     }

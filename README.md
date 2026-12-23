@@ -20,9 +20,7 @@
 
 <br>
 
-![Mac Explorer 界面预览](docs/images/explorer-light-0.1.53.png)
-
-<p align="center"><sub>图示为早期版本，当前版本界面以实际应用为准。</sub></p>
+<img src="docs/images/showcase/zh-CN-hero-light.webp" width="100%" alt="Mac Explorer 浅色界面，三个标签页、目录树、旅行照片和详细信息窗格">
 
 换到 Mac，有很多值得喜欢的新体验，也有一些早已顺手的习惯：沿着目录树找文件，复制一段路径直达目的地，在几个文件夹之间剪切、粘贴。Mac Explorer 希望把这些习惯接续下来，让你把注意力留给手头的事情。
 
@@ -51,68 +49,56 @@ mac_explorer_installer=$(curl -fsSL https://raw.githubusercontent.com/qixiaoyu27
 
 <sub>支持 macOS 13 及以上 · Apple Silicon（M 系列）。</sub>
 
-<details>
-<summary>也可以手动安装 DMG</summary>
-
-1. 前往 [下载页面](https://github.com/qixiaoyu27/Mac-Explorer/releases/latest)，选择 **DMG** 安装包。
-2. 打开 DMG，将 **Mac Explorer** 拖入 **Applications（应用程序）**。更新时请先退出旧版本。
-3. 打开应用。若 macOS 因未公证而阻止打开，请确认下载来源后，在「系统设置 → 隐私与安全性」中允许打开。
-
-</details>
-
-<details>
-<summary>从早期版本升级</summary>
-
-从早期 Electron 版升级时，运行上方命令即可。旧版应用内更新器无法自动完成此次迁移。
-
-个人文件不受影响。外观、快捷键和窗口会话等偏好需要重新设置；收藏夹可通过「设置 → 常规 → 从 Finder 导入收藏夹」重新导入。
-
-</details>
-
 ## 日常所需，触手可及
 
-文件管理贯穿一天里许多细小的时刻。找到刚下载的附件，确认一份文档，把整理好的资料交给同事——这些小事，值得一套顺手的工具。
+按 `Ctrl+L` 粘贴路径，按空格预览文件，用 `Ctrl+X` 和 `Ctrl+V` 在标签页之间移动文件。地址栏也认得 Windows 共享路径，收到 `\\server\share` 这样的地址，直接粘贴就能访问。
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>浏览，有条不紊</h3>
-      <p>资料在下载目录，成品在项目文件夹，参考内容又放在另一处。用多个标签页保留各自的位置，沿目录树浏览，或输入路径直达目的地。</p>
-      <p>把常用文件夹固定到快速访问，也能导入 Finder 收藏夹，让熟悉的位置随手可达。</p>
+      <img src="docs/images/showcase/zh-CN-finder.webp" width="100%" alt="从 Finder 导入收藏夹和服务器">
+      <p><strong>从 Finder 导入收藏夹和服务器</strong><br>常用文件夹并入「快速访问」，原有顺序不变。收藏的 SMB 服务器可单独导入「网络」，需要时再连接。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>查看，恰到好处</h3>
-      <p>挑照片时看大图标，整理文档时看名称、日期和大小。八种视图适应不同内容，每个文件夹记住自己的布局与排序。</p>
-      <p>不确定是不是要找的文件？按下空格快速预览，看过之后再决定。</p>
+      <img src="docs/images/showcase/zh-CN-regex.webp" width="100%" alt="正则表达式搜索示例">
+      <p><strong>用正则表达式找文件</strong><br>照片散在不同子文件夹里？从上一级目录搜索 <code>\.(jpg|heic)$</code>，就能找出这两种格式的照片。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>整理，顺手完成</h3>
-      <p>把零散的下载归档，为文档改个清楚的名字，将准备好的资料打包。剪切、粘贴、拖放、重命名与撤销，延续熟悉的操作顺序。</p>
-      <p>收到压缩包时，先浏览内容再决定解压；需要分享时，也可以直接创建 ZIP。</p>
+      <img src="docs/images/showcase/zh-CN-keys.webp" width="100%" alt="录入自定义快捷键">
+      <p><strong>自定义快捷键</strong><br>剪切和粘贴既能用 Ctrl，也能用 ⌘。还可以为常用操作录入新的组合键，遇到冲突会有提示。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>习惯，由你定义</h3>
-      <p>喜欢明亮清晰，或习惯深色环境，都可以选择，也可以跟随系统。简体中文、繁体中文与英文，让界面用你熟悉的语言表达。</p>
-      <p>将常用操作留在工具栏，把快捷键调成顺手的组合，让工具配合你的节奏。</p>
+      <img src="docs/images/showcase/zh-CN-motion.webp" width="100%" alt="外观设置中的动画开关">
+      <p><strong>原生动画，随时开关</strong><br>切换标签页、展开窗格时，界面平滑过渡。偏爱即时切换，可以在「外观」里单独关闭动画。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>不同位置，一处浏览</h3>
-      <p>本机文稿、iCloud Drive、外接磁盘和网络共享，各有各的用途。用熟悉的导航方式访问这些位置，减少来回寻找入口。</p>
-      <p>从个人资料到共享文件夹，让日常整理有一个清晰的起点。</p>
+      <img src="docs/images/showcase/zh-CN-git.webp" width="100%" alt="文件列表中的版本控制状态和操作菜单">
+      <p><strong>在文件列表里用 Git 和 SVN</strong><br>沿着状态角标找到改过的文件，右键查看差异或提交更改。需安装对应的命令行工具。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>项目细节，随时查看</h3>
-      <p>处理代码项目时，通过 Git / SVN 集成查看文件状态与差异，按需完成版本管理操作。</p>
-      <p>不需要这些功能时，可以关闭检测，将注意力留给眼前的文件。</p>
+      <img src="docs/images/showcase/zh-CN-terminal.webp" width="100%" alt="在设置中选择终端应用">
+      <p><strong>在当前目录打开终端</strong><br>从工具栏一键打开系统终端、iTerm2、Warp 或 Ghostty，也可以指定其他支持打开文件夹的终端。</p>
     </td>
   </tr>
 </table>
 
-<br>
+<sub>截图使用示例文件，壁纸和旅行照片由 AI 生成。</sub>
+
+## 性能实测
+
+在「性能优化」实验分支上，我们用 2 万个小文件测试了复制和移动。上方安装命令下载的是正式版。
+
+| 操作 | 关闭优化 | 开启优化 |
+| :--- | ---: | ---: |
+| 全选后复制 | 15.58 秒 | **1.49 秒** |
+| 复制整个目录（含 200 个子文件夹） | 5.51 秒 | **1.90 秒** |
+| 同卷移动 | 5.42 秒 | **0.97 秒** |
+
+<sub>Apple M6 · 24 GiB 内存 · 内置 APFS 固态硬盘 · 每个文件 4 KiB · 每项测试 2 至 3 次，取中位数。[查看完整报告](docs/PERFORMANCE_BENCHMARK.md)</sub>
 
 ## 熟悉，也尊重你的选择
 
@@ -128,39 +114,14 @@ mac_explorer_installer=$(curl -fsSL https://raw.githubusercontent.com/qixiaoyu27
 
 你可以自由使用，也可以查看源代码、提出改进或参与开发。一处不顺手的交互、一条不够清楚的提示，都值得被认真讨论。我们希望在这些具体的小事里，让 Mac Explorer 越来越好用。
 
-<details>
-<summary>常用快捷键</summary>
-
-| 操作 | 快捷键 |
-| --- | --- |
-| 复制 / 剪切 / 粘贴 | ⌘C / ⌘X / ⌘V |
-| 新建标签页 | ⌘T |
-| 前往文件夹 | ⇧⌘G |
-| 搜索 | ⌘F |
-| 重命名 | Return 或 F2 |
-| 快速查看 | Space |
-| 移到回收站 | ⌘⌫ |
-| 打开设置 | ⌘, |
-
-更多操作与自定义选项可在应用菜单和设置中查看。
-
-</details>
-
 ## 反馈与参与
 
-如果某一步让你停下来想了想，或某个熟悉的操作还不够顺手，欢迎 [告诉我们](https://github.com/qixiaoyu27/Mac-Explorer/issues)。描述你当时想做什么、遇到了什么，会帮助我们理解问题；报告故障时，请附上应用与 macOS 版本、复现步骤，并隐去私人信息。
+[报告问题或提出建议](https://github.com/qixiaoyu27/Mac-Explorer/issues/new/choose) · [贡献指南](CONTRIBUTING.md) · [本地构建与测试](native/README.md)
 
-也欢迎参与代码、测试和文档改进，相关说明见 [开发文档](native/README.md) 与 [贡献约定](AGENTS.md)。感谢每一位愿意花时间试用、反馈和贡献的人，让这个项目一点点变得更完善。
+### 版本策略
 
-<details>
-<summary>版本策略</summary>
-
-<a id="版本策略"></a>
-
-采用 SemVer：兼容修复更新 PATCH，兼容功能更新 MINOR，不兼容变更更新 MAJOR。版本号仅在正式发布到 GitHub 时更新，日常开发、测试和本地构建不递增；已发布版本、tag 和附件不覆盖。
-
-</details>
+遵循 SemVer：兼容修复更新 PATCH，兼容功能更新 MINOR，不兼容变更更新 MAJOR。仅在正式发布时递增版本号，不覆盖已发布版本、标签或附件。
 
 ---
 
-[AGPL-3.0 开源许可](LICENSE) · 界面图标包含 [Lucide artwork（ISC）](native/ICON-LICENSE.txt)
+[AGPL-3.0](LICENSE) &nbsp; · &nbsp; [Lucide 图标许可（ISC）](native/ICON-LICENSE.txt) &nbsp; · &nbsp; [更新记录](https://github.com/qixiaoyu27/Mac-Explorer/releases) &nbsp; · &nbsp; [Star 历史](https://www.star-history.com/#qixiaoyu27/Mac-Explorer&Date)
