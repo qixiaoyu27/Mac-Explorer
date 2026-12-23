@@ -9,6 +9,10 @@ public final class PreparedDeletion: @unchecked Sendable {
   public let volume: DeletionVolume
   public let network: NetworkDeletion?
   private let anchor: DeletionAnchor
+  // The anchor resolves the parent without following the item being recycled.
+  public var isTrashItem: Bool {
+    anchor.source.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+  }
   private init(_ source: URL, budget: DeletionBudget, classifier: @escaping DeletionClassifier, allowNetwork: Bool) throws {
     self.source = source
     anchor = try DeletionAnchor(source, classifier: classifier)
