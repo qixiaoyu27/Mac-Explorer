@@ -1,6 +1,5 @@
 import Foundation
 import Darwin
-import UniformTypeIdentifiers
 
 public enum DirectoryReader {
   private static let resourceKeys: Set<URLResourceKey> = [
@@ -16,46 +15,14 @@ public enum DirectoryReader {
     .fileResourceIdentifierKey,
   ]
 
-  private static let packageExtLock = NSLock()
-  private static var packageExtCache: [String: Bool] = [
-    "app": true,
-    "bundle": true,
-    "framework": true,
-    "pkg": true,
-    "mpkg": true,
-    "kext": true,
-    "plugin": true,
-    "xcodeproj": true,
-    "xcworkspace": true,
-    "playground": true,
-    "rtfd": true,
-    "pages": true,
-    "numbers": true,
-    "key": true,
-    "photoslibrary": true,
-    "appex": true,
-    "prefpane": true,
-    "qlgenerator": true,
-    "mdimporter": true,
-    "saver": true,
-    "scptd": true,
-    "workflow": true,
-  ]
-
-  static func isPackageExtension(_ ext: Substring) -> Bool {
-    guard !ext.isEmpty else { return false }
-    let lower = ext.lowercased()
-    packageExtLock.lock()
-    if let cached = packageExtCache[lower] {
-      packageExtLock.unlock()
-      return cached
-    }
-    packageExtLock.unlock()
-    let result = UTType(filenameExtension: lower)?.conforms(to: .package) ?? false
-    packageExtLock.lock()
-    packageExtCache[lower] = result
-    packageExtLock.unlock()
-    return result
+  // Package status depends on the local system and can vary between items
+  // with the same extension. Keep plain folders and apps on the bulk path.
+  static func isPackageDirectory(_ name: String, in parent: URL, hasBundleFlag: Bool) -> Bool {
+    let ext = FileEntry.fastExtension(of: name)
+    if !hasBundleFlag && ext.isEmpty { return false }
+    if ext.lowercased() == "app" { return true }
+    let url = parent.appendingPathComponent(name, isDirectory: true)
+    return (try? url.resourceValues(forKeys: [.isPackageKey]).isPackage) ?? hasBundleFlag
   }
 
   /// Synchronous filesystem work; callers should run this away from the main thread.
@@ -256,9 +223,7 @@ public enum DirectoryReader {
         if (common & maskCrTime) != 0 {
           let ts = field.loadUnaligned(as: timespec.self)
           field = field.advanced(by: MemoryLayout<timespec>.size)
-          if ts.tv_sec != 0 || ts.tv_nsec != 0 {
-            created = Date(timeIntervalSince1970: Double(ts.tv_sec) + Double(ts.tv_nsec) * 1e-9)
-          }
+          created = Date(timeIntervalSince1970: Double(ts.tv_sec) + Double(ts.tv_nsec) * 1e-9)
         }
 
         // 4. ATTR_CMN_MODTIME
@@ -266,9 +231,7 @@ public enum DirectoryReader {
         if (common & maskModTime) != 0 {
           let ts = field.loadUnaligned(as: timespec.self)
           field = field.advanced(by: MemoryLayout<timespec>.size)
-          if ts.tv_sec != 0 || ts.tv_nsec != 0 {
-            modified = Date(timeIntervalSince1970: Double(ts.tv_sec) + Double(ts.tv_nsec) * 1e-9)
-          }
+          modified = Date(timeIntervalSince1970: Double(ts.tv_sec) + Double(ts.tv_nsec) * 1e-9)
         }
 
         // 5. ATTR_CMN_FNDRINFO (32 bytes; finder flags at bytes 8..9 big-endian)
@@ -332,14 +295,7 @@ public enum DirectoryReader {
             isDirectory = false
           }
         } else if isDirectory {
-          if finderHasBundle {
-            isPackage = true
-          } else {
-            let ext = FileEntry.fastExtension(of: name)
-            if !ext.isEmpty {
-              isPackage = isPackageExtension(ext)
-            }
-          }
+          isPackage = isPackageDirectory(name, in: resolvedDirectory, hasBundleFlag: finderHasBundle)
         }
 
         let isHidden = (bsdFlags & UInt32(UF_HIDDEN)) != 0 || finderInvisible || rawBytes[0] == 46 // '.'

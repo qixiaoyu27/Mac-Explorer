@@ -82,38 +82,41 @@ enum NativeInProcessIconRenderer {
   /// Uses a single kernel VFS getxattr check for per-file OpenWith overrides; regular files
   /// share a cached extension-level binding refreshed on window focus return.
   static func bindingSignature(for path: String, extLower: String) -> String {
-    var stackBuf = [UInt8](repeating: 0, count: 256)
-    let len = path.withCString { cPath in
-      stackBuf.withUnsafeMutableBytes { buf in
-        getxattr(cPath, "com.apple.LaunchServices.OpenWith", buf.baseAddress, buf.count, 0, XATTR_NOFOLLOW)
-      }
-    }
-    if len > 0 {
-      var hash: UInt64 = 14695981039346656037
-      let count = min(len, stackBuf.count)
-      for i in 0..<count {
-        hash ^= UInt64(stackBuf[i])
-        hash &*= 1099511628211
-      }
-      if len > stackBuf.count {
-        var heapBuf = [UInt8](repeating: 0, count: len)
-        let full = path.withCString { cPath in
-          heapBuf.withUnsafeMutableBytes { buf in
-            getxattr(cPath, "com.apple.LaunchServices.OpenWith", buf.baseAddress, buf.count, 0, XATTR_NOFOLLOW)
-          }
+    let override = path.withCString { path -> String? in
+      let key = "com.apple.LaunchServices.OpenWith"
+      func signature(_ bytes: UnsafeRawBufferPointer, count: Int) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in bytes.prefix(count) {
+          hash ^= UInt64(byte)
+          hash &*= 1099511628211
         }
-        if full > 0 {
-          hash = 14695981039346656037
-          for i in 0..<full {
-            hash ^= UInt64(heapBuf[i])
-            hash &*= 1099511628211
-          }
-        }
+        return "x:\(String(hash, radix: 16))"
       }
-      return "x:\(String(hash, radix: 16))"
-    }
 
-    if extLower.isEmpty { return "d:" }
+      // Darwin returns -1/ERANGE for a short buffer. Only large bindings
+      // need a separate size query and allocation.
+      return withUnsafeTemporaryAllocation(byteCount: 256, alignment: 1) { buffer in
+        let length = getxattr(path, key, buffer.baseAddress, buffer.count, 0, XATTR_NOFOLLOW)
+        if length > 0 { return signature(UnsafeRawBufferPointer(buffer), count: length) }
+        guard length < 0, errno == ERANGE else { return nil }
+        for _ in 0..<2 {
+          let size = getxattr(path, key, nil, 0, 0, XATTR_NOFOLLOW)
+          guard size > 0, size <= 1_048_576 else { break }
+          var bytes = [UInt8](repeating: 0, count: size)
+          let count = bytes.withUnsafeMutableBytes { getxattr(path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+          if count > 0 { return bytes.withUnsafeBytes { signature($0, count: count) } }
+          if errno != ERANGE { break }
+        }
+        // A racing or oversized attribute must not poison the extension cache.
+        let url = URL(fileURLWithPath: String(cString: path))
+        return "file:" + (NSWorkspace.shared.urlForApplication(toOpen: url)?.path ?? url.path)
+      }
+    }
+    if let override { return override }
+    if extLower.isEmpty {
+      var info = stat()
+      return lstat(path, &info) == 0 ? "mode:\(info.st_mode & 0o111)" : "d:"
+    }
     bindingLock.lock()
     if let cached = defaultAppByExt[extLower] {
       bindingLock.unlock()
@@ -138,7 +141,7 @@ enum NativeInProcessIconRenderer {
   /// Whether this file has per-file visual content (photo, PDF, Office doc, app bundle, symlink)
   /// rather than a shared file-type icon.
   static func needsPerFileRender(extLower: String, isPackage: Bool, isSymbolicLink: Bool) -> Bool {
-    if isPackage || isSymbolicLink { return true }
+    if extLower.isEmpty || isPackage || isSymbolicLink { return true }
     if extLower == "pdf" || officeExtensions.contains(extLower) || imageExtensions.contains(extLower) {
       return true
     }

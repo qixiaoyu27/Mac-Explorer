@@ -73,6 +73,33 @@ import ExplorerCore
     NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
     try await until { IconLoader.shared.isIdle }
     try check(IconLoader.shared.loads == stoppedLoads, "A closed browser stops observing focus changes")
+    let readme = root.appendingPathComponent("README"), program = root.appendingPathComponent("program")
+    for item in [readme, program] { try Data("#!/bin/sh\n".utf8).write(to: item) }
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+    let items = try DirectoryReader.read(root).entries
+    let plain = items.first { $0.url == readme }!, executable = items.first { $0.url == program }!
+    let separate = IconLoader()
+    var first: NSImage?, second: NSImage?, cached: NSImage?
+    _ = separate.request(plain, pixels: 128) { first = $0 }
+    try await until { separate.isIdle }
+    _ = separate.request(executable, pixels: 128) { second = $0 }
+    try await until { separate.isIdle }
+    try check(first != nil && second != nil && first !== second, "Extensionless files do not share a type icon")
+    _ = separate.request(executable, pixels: 128) { cached = $0 }
+    try check(cached === second, "Per-file icon remains cached")
+    try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: program.path)
+    _ = separate.request(executable, pixels: 128) { cached = $0 }
+    try await until { separate.isIdle }
+    try check(cached !== second, "Changing executable bits invalidates the per-file icon")
+    func binding(_ byte: UInt8, size: Int) throws -> String {
+      var bytes = [UInt8](repeating: 65, count: size)
+      bytes[size - 1] = byte
+      let rc = bytes.withUnsafeBytes { setxattr(readme.path, "com.apple.LaunchServices.OpenWith", $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+      try check(rc == 0, "Write isolated binding fixture")
+      return NativeInProcessIconRenderer.bindingSignature(for: readme.path, extLower: "")
+    }
+    let small = try binding(65, size: 256), large = try binding(65, size: 400), changed = try binding(66, size: 400)
+    try check(small.hasPrefix("x:") && large.hasPrefix("x:") && large != changed, "Include binding bytes past the first 256")
     try check(!NSApp.windows.contains { $0.isVisible }, "No test windows were displayed")
     try check(try Data(contentsOf: url) == Data("# Fixture\n".utf8), "The fixture content is unchanged")
     print("Icons: \(checks) checks passed; only temporary files' per-file associations changed.")

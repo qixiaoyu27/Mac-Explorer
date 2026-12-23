@@ -21,7 +21,7 @@ def percentile(vals, p):
 
 
 def mann_whitney_u_pvalue(x, y):
-    """Exact/normal-approx two-sided Mann-Whitney U test (tie-corrected)."""
+    """Normal-approximation two-sided Mann-Whitney U test (tie-corrected)."""
     n1, n2 = len(x), len(y)
     combined = [(v, 0) for v in x] + [(v, 1) for v in y]
     combined.sort(key=lambda t: t[0])
@@ -42,7 +42,6 @@ def mann_whitney_u_pvalue(x, y):
     r1 = sum(ranks[k] for k in range(len(combined)) if combined[k][1] == 0)
     u1 = r1 - n1 * (n1 + 1) / 2.0
     u = min(u1, n1 * n2 - u1)
-    # Exact permutation p-value when small (n1, n2 <= 9 -> C(18,9)=48620, fast enough or normal approx)
     mu = n1 * n2 / 2.0
     n = n1 + n2
     var = (n1 * n2 / 12.0) * ((n + 1) - tie_corr / (n * (n - 1)))
@@ -83,7 +82,13 @@ def main():
     unmod = json.loads((res_dir / "Unmodified_HEAD.json").read_text())
     ablation = json.loads((res_dir / "ablation_all.json").read_text())
     by_name = {"Unmodified_HEAD": unmod}
+    if len(ablation) != 13 or len({row["config"] for row in ablation}) != 13:
+        raise SystemExit("Expected 13 distinct O1–O6 configurations.")
     for row in ablation:
+        if row.get("baseline_commit") != unmod.get("baseline_commit"):
+            raise SystemExit("Mismatched baselines. Rerun both modes in a fresh results directory.")
+        if unmod.get("baseline_commit") and row["env"].get("PERF_O7") != "0":
+            raise SystemExit(f"Expected PERF_O7=0 for {row['config']}.")
         by_name[row["config"]] = row
 
     workloads = sorted(unmod["results"].keys())
@@ -94,6 +99,8 @@ def main():
     for cfg_name, data in by_name.items():
         if cfg_name == "Unmodified_HEAD":
             continue
+        if data["results"].keys() != unmod["results"].keys() or data["checks"].keys() != unmod["results"].keys():
+            raise SystemExit(f"Inconsistent workloads or checks in {cfg_name}.")
         for w in workloads:
             ref = unmod["checks"][w]
             got = data["checks"][w]
@@ -104,6 +111,7 @@ def main():
     else:
         for m in mismatches:
             print("DIFF:", m)
+        raise SystemExit("Output checks differ. Skipping performance comparison.")
 
     # 2. Unmodified_HEAD vs B0_AllOff (toggle overhead check)
     print("\n=== 2. INSTRUMENTATION / TOGGLE OVERHEAD (Unmodified_HEAD vs B0_AllOff) ===")

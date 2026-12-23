@@ -20,6 +20,26 @@ import tempfile
 import zlib
 
 
+# Source baseline of the published O1–O6 experiment. Disabling the harness
+# switch alone would leave every optimization enabled in the current sources.
+BASELINE = "cdae4edfc9b6e1b1dfc3fdabdb558a59b92efdf0"
+
+
+def baseline_sources(root: pathlib.Path, temporary: pathlib.Path) -> pathlib.Path:
+    archive = temporary / "baseline.tar"
+    subprocess.run([
+        "git", "archive", "--format=tar", "--output", str(archive), BASELINE,
+        "native/Package.swift", "native/Sources", "native/Resources", "native/Vendor",
+        "native/Tests", "electron/native/FileIcon.swift",
+    ], cwd=root.parent, check=True)
+    subprocess.run(["tar", "-xf", str(archive), "-C", str(temporary)], check=True)
+    baseline = temporary / "native"
+    (baseline / "scripts").mkdir()
+    for name in ("PerfBenchCore.swift", "PerfBenchUI.swift"):
+        shutil.copy2(root / "scripts" / name, baseline / "scripts" / name)
+    return baseline
+
+
 def make_png(width: int, height: int, seed: int) -> bytes:
     """Create a valid RGB PNG image deterministically without external deps."""
     rng = random.Random(seed)
@@ -301,6 +321,7 @@ def run_config(
     ui_data = json.loads(ui_out.read_text())
     merged = {
         "config": name,
+        "baseline_commit": BASELINE,
         "env": env_overrides,
         "results": {**core_data["results"], **ui_data["results"]},
         "checks": {**core_data["checks"], **ui_data["checks"]},
@@ -323,7 +344,6 @@ def main() -> None:
     fixtures_dir = pathlib.Path(args.fixtures).resolve()
     out_dir = pathlib.Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    locales_dir = root / "Resources" / "locales"
 
     print("Generating/verifying deterministic fixtures...", flush=True)
     generate_fixtures(fixtures_dir)
@@ -331,6 +351,10 @@ def main() -> None:
     perf_config = args.mode != "unmodified"
     with tempfile.TemporaryDirectory(prefix="perf-bins-") as bin_tmp:
         bin_dir = pathlib.Path(bin_tmp)
+        if not perf_config:
+            print(f"Using unmodified sources at {BASELINE}", flush=True)
+            root = baseline_sources(root, bin_dir)
+        locales_dir = root / "Resources" / "locales"
         core_bin = bin_dir / "PerfBenchCore"
         ui_app = bin_dir / "PerfBenchUI.app"
         print("Compiling release (-O) PerfBenchCore...", flush=True)
@@ -363,6 +387,8 @@ def main() -> None:
             ]
             summary = []
             for name, env_overrides in configs:
+                # O7 belongs to the separate 20k suite and defaults to on.
+                env_overrides["PERF_O7"] = "0"
                 summary.append(run_config(name, env_overrides, core_bin, ui_bin, locales_dir, fixtures_dir, out_dir, args.trials))
             (out_dir / "ablation_all.json").write_text(json.dumps(summary, indent=2))
             print("All ablation runs complete!", flush=True)

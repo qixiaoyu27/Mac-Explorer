@@ -186,10 +186,6 @@ public enum EntryQuery {
     // For .kind sort, deduplicate distinct kind strings (typically ~10-30 unique values) and sort them once!
     var kindIDByString: [String: Int] = [:]
     var distinctKinds: [String] = []
-    var rawKindIDs: [Int] = []
-    if sort == .kind {
-      rawKindIDs.reserveCapacity(entries.count)
-    }
 
     for (idx, entry) in entries.enumerated() {
       if !showHidden && entry.isHidden { continue }
@@ -243,8 +239,17 @@ public enum EntryQuery {
         distinctKinds[$0].compare(distinctKinds[$1], options: nameOptions, locale: locale) == .orderedAscending
       }
       var rankByID = [Int](repeating: 0, count: distinctKinds.count)
-      for (rank, origID) in sortedKindIndices.enumerated() {
-        rankByID[origID] = rank
+      // Distinct spellings can collate equally (e.g. 01 and 1). Give
+      // them one rank so name and literal path still resolve those ties.
+      var rank = 0
+      for (position, id) in sortedKindIndices.enumerated() {
+        if position > 0 {
+          let previous = sortedKindIndices[position - 1]
+          if distinctKinds[previous].compare(distinctKinds[id], options: nameOptions, locale: locale) != .orderedSame {
+            rank += 1
+          }
+        }
+        rankByID[id] = rank
       }
       for i in records.indices {
         let r = records[i]

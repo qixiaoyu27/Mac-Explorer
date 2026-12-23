@@ -14,7 +14,7 @@
 受 Rust/GPUI 文件管理器 Arke 的底层系统工程思路启发，本文在严格保持 **Mac Explorer 既有全部文件安全不变量**（零静默覆盖、6 轮防篡改校验、纳秒级时间与只读/显式 ACL 保留、回收站根与顶层 inode 强绑定、符号链接绝不误跟随）的前提下，在独立实验分支 `性能优化` 中系统性地设计并实现了涵盖 7 根独立支柱（O1–O7）的性能优化体系，总改动覆盖 14 个核心 Swift 源文件（`+3,733 / -155 LOC`）。
 
 为避免“单项微基准夸大整体收益”，我们构建了双套受控实验与完整消融框架：
-1. **浏览 / 排序 / 分组 / 图标 / 搜索 / UI 主实验（14 配置 × 23 项工作负载，每项 n = 9 轮）**：`Unmodified_HEAD`、`B0_AllOff`（全部开关关闭）、累积叠加 `C1`–`C6` 及留一法 `LOO_noO1`–`LOO_noO6`。实测 `C6_Full` 相对原版未修改 `HEAD` 取得 **7.44×** 几何均值提速（相对 `B0` **7.50×**，23 项全部 Mann-Whitney U 检验 p < 0.001，13 组实验配置结果哈希与原版 100% 一致）；Core 进程峰值内存（Peak RSS）下降 **61.2%**（`152.0 → 59.1 MiB`），UI 进程峰值内存下降 **29.3%**（`355.9 → 251.5 MiB`）；并实证发现了 **O2 × O3 连续 UTF-8 字符串编码跨层协同效应**（单开仅 1.08×/1.12×，联用跃升至 3.22×）。
+1. **浏览 / 排序 / 分组 / 图标 / 搜索 / UI 主实验（14 配置 × 23 项工作负载，各项 5、7 或 9 轮）**：`Unmodified_HEAD`、`B0_AllOff`（全部开关关闭）、累积叠加 `C1`–`C6` 及留一法 `LOO_noO1`–`LOO_noO6`。实测 `C6_Full` 相对原版未修改 `HEAD` 取得 **7.44×** 几何均值提速（相对 `B0` **7.50×**，相对 B0 的 23 项检验中 18 项 p < 0.001，13 组实验配置的输出检查值均与原版一致）；Core 进程峰值内存（Peak RSS）下降 **61.2%**（`152.0 → 59.1 MiB`），UI 进程峰值内存下降 **29.3%**（`355.9 → 251.5 MiB`）；并实证发现了 **O2 × O3 连续 UTF-8 字符串编码跨层协同效应**（单开仅 1.08×/1.12×，联用跃升至 3.22×）。
 2. **20,000 量级文件复制、剪切与删除专项实验（同会话 4 组对照：`macos` 原语 vs `B0` vs `C6` vs `C7`）**：在 78.1 MiB（20,000 × 4 KiB）真实 APFS 夹具上，引入 O7 后 7 项重负载操作几何均值相对 `B0` 提速 **5.75×**（O7 净贡献 **4.41×**），峰值内存再降 **26.8%**（`-184 MiB`）。与无校验单线程 macOS `FileManager`（Finder 底层理论下界）的 6 项直接 APFS 对照中，综合几何均值从 **慢 4.24×（`B0`）反转为快 1.30×（`C7`）**：全选 2 万散文件复制从 `15.58 s` 压至 `1.485 s`（**10.49×**，与 `FileManager.copyItem` 1.481 s 持平），清空 2 万散文件回收站从 `4.36 s` 压至 `0.386 s`（**11.28×**，快于 `FileManager.removeItem` 1.61×），2 万文件整目录复制的 6 轮防篡改校验总成本压缩至仅 **+0.43 秒**。
 
 全部优化已通过 17 项核心回归测试套件、960,000 次跨三语种对抗排序/过滤等价校验、52 项多线程分块边界压测、387 项无窗 AppKit 导航烟测及隔离验证打包。本文整合了实验树全部实测数据、图表与可直接复用的 README 文案素材，并如实报告了未覆盖的实机边界（真实前台 Finder GUI、真实系统 `~/.Trash`、物理 NAS/SMB 与外部 FUSE 卷）。
@@ -55,7 +55,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 1. **主消融实验套件（[PerfBenchCore.swift](../native/scripts/PerfBenchCore.swift)、[PerfBenchUI.swift](../native/scripts/PerfBenchUI.swift)、[perf-bench.py](../native/scripts/perf-bench.py)）**：
    - 覆盖 7 大类共 **23 项工作负载**（`W1` 目录读取 500–30,000 项、`W2` 名称/类型/日期排序与关键词过滤、`W3` 类型/日期分组、`W4` 同类图标/混合媒体缩略图/主线程命中、`W5` 20,000 文件三类检索、`W6` 500 文件描述符/系统传输、`W7` 5,000 项冷开/250 行详情构建/5,000 项视图切换与分组）。
    - 共运行 **14 组配置**：未修改原版源码独立编译的 `Unmodified_HEAD`（用于验证 `PerfConfig` 开关框架零额外开销）、全部关闭 `B0_AllOff`、累积递增 `C1_O1` 至 `C6_Full`、留一法 `LOO_noO1` 至 `LOO_noO6`。
-   - 每配置每工作负载先热身再采集 n = 9 轮（`W7` UI 场景 n = 7 轮），统计中位数（Median）、均值、标准差（SD）、四分位距（IQR）、P95、10,000 次非参数 Bootstrap 加速比 95% 置信区间及双侧 Mann-Whitney U 检验 p 值；每项均计算输出确定性校验哈希（Check Hash）并与 `Unmodified_HEAD` 逐位核对。
+   - 各配置预热后，`W4a` 和 `W4b` 各采集 5 轮，`W6a`、`W6b` 和 `W7a` 各 7 轮，其余各 9 轮，统计中位数（Median）、均值、标准差（SD）、四分位距（IQR）、P95、5,000 次非参数 Bootstrap 加速比 95% 置信区间及双侧 Mann-Whitney U 检验 p 值；各项与 `Unmodified_HEAD` 比较最后一轮的输出检查值，包括计数、路径哈希或操作状态。
 2. **20,000 量级文件操作专项套件（[PerfBench20k.swift](../native/scripts/PerfBench20k.swift)、[perf-bench-20k.py](../native/scripts/perf-bench-20k.py)）**：
    - 在 APFS SSD 上构造两组真实 4 KiB 内容夹具（每组 20,000 文件，78.125 MiB）：`folder_20k`（200 子目录 × 100 文件）与 `loose_20k`（同目录 20,000 个散装文件，模拟 `Cmd+A` 全选逐项操作）。
    - 覆盖 9 个操作场景（`S1` 整目录 APFS 复制、`S2` 描述符/SMB 路径拷贝、`S3` 全选 2 万散文件复制、`S4a/S4b` 同卷整目录与 2 万散文件剪切、`S5a/S5b` 整目录与 2 万散文件移入隔离回收站、`S6a/S6b` 清空 2 万文件目录与 2 万散文件回收站）。
@@ -122,7 +122,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 
 ![图 1：Mac Explorer 全量 23 项浏览、排序、图标、搜索与 UI 加速比总览（O1–O6）](images/perf/fig1_core_speedups_23.png)
 
-下表给出全部 23 项工作负载在 `Unmodified_HEAD`、`B0_AllOff` 与 `C6_Full` 下的中位数耗时（ms）、加速比、95% Bootstrap 置信区间与耗时降幅（全部 23 项双侧 Mann-Whitney U 检验均满足 p < 0.001，且 `Unmodified_HEAD` 与 `B0_AllOff` 几何均值仅差 0.7%，证实开关框架零系统性偏差）：
+下表列出三种配置的中位耗时。加速比、95% Bootstrap 置信区间和耗时降幅均以 `B0_AllOff` 为基线。比较 B0 与 C6 的双侧 Mann-Whitney U 检验使用正态近似，未做多重比较校正。18 项 p < 0.001，`W6a`、`W6b`、`W7a` 的 p 约为 0.0022，`W4a`、`W4b` 的 p 约为 0.0122。
 
 | 工作负载 | 主贡献支柱 | `Unmod HEAD` (ms) | `B0_AllOff` (ms) | `C6_Full` (ms) | 相对 `B0` 加速 | 95% 置信区间 | 耗时降幅 |
 | --- | :---: | ---: | ---: | ---: | ---: | :---: | ---: |
@@ -265,7 +265,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 | 版本控制（Git / SVN） | `python3 -I native/scripts/check-vcs.py` | **Git PASS / SVN SKIP** | 本机未安装 SVN 命令行工具，如实记录跳过 |
 | 压缩包流式与路径安全 | `python3 -I native/scripts/check-archives.py` | **PASS** | 路径穿越、符号链接、旧式中文 ZIP 解码全过 |
 | 隔离验证打包 | `python3 -I native/scripts/build.py --validation` | **PASS (48.56 s)** | ad-hoc 临时签名、未公证隔离产物；`native/VERSION` 维持 `1.15.0` |
-| `check-trash.py` 独立脚本 | `python3 -I native/scripts/check-trash.py` | **既有脚本缺文件阻塞** | 原版 `cdae4ed` 硬编码文件列表缺失 `ServerSideTransfer.swift` 与 `TransferTelemetry.swift`；对应 `TrashChecks` 与 `FileActionChecks` 已在 `check-core.py` 全部通过 |
+| `check-trash.py` 独立脚本 | `python3 -I native/scripts/check-trash.py` | **后续修复并通过** | 原实验受硬编码源码列表缺失依赖影响。现复用 `check-core.py`，文件操作 246 项、模拟回收站 59 项通过，新增覆盖并行取消后的撤销、发布前取消和发布后替换 |
 
 ---
 
@@ -324,6 +324,15 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 ---
 
 ## 附录 B：原始结果与复现脚本索引
+
+以上数字来自原实验。历史文件未记录 O7 的开关状态，不能从这些文件独立确认 O7 在主实验中是否关闭。当前脚本从 Git 提取 `cdae4ed` 的源码编译原版，在 O1–O6 的 13 组配置中显式关闭 O7。复测时请保留该提交的本地历史，在后台共用同一套新夹具和空结果目录。部分检查值包含绝对路径的哈希，换目录后不能直接比较。
+
+```sh
+run_dir=$(mktemp -d)
+python3 -I native/scripts/perf-bench.py --mode unmodified --fixtures "$run_dir/fixtures" --out "$run_dir/results"
+python3 -I native/scripts/perf-bench.py --mode ablation --fixtures "$run_dir/fixtures" --out "$run_dir/results"
+python3 -I native/scripts/perf-analyze.py "$run_dir/results"
+```
 
 - 主实验 14 配置合并原始数据：`ablation_all.json`（本地运行 `native/scripts/perf-bench.py` 生成于 `native/output/perf-results/ablation_all.json`）、`Unmodified_HEAD.json`（本地运行 `native/scripts/perf-bench.py` 生成于 `native/output/perf-results/Unmodified_HEAD.json`）、`analysis_summary.json`（本地运行 `native/scripts/perf-bench.py` 生成于 `native/output/perf-results/analysis_summary.json`）
 - 20,000 量级文件操作原始数据：`bench20k_all.json`（本地运行 `native/scripts/perf-bench-20k.py` 生成于 `native/output/perf-results-20k/bench20k_all.json`）

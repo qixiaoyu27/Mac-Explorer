@@ -185,10 +185,10 @@ public enum FileSearch {
       while si < sLen {
         var sc = sBuf[si]
         if sc >= 65 && sc <= 90 { sc &+= 32 }
-        if pi < pLen && (patternLower[pi] == 63 || patternLower[pi] == sc) { // '?'
-          si &+= 1; pi &+= 1
-        } else if pi < pLen && patternLower[pi] == 42 { // '*'
+        if pi < pLen && patternLower[pi] == 42 { // '*' is a wildcard even when the filename contains '*'.
           starIdx = pi; matchIdx = si; pi &+= 1
+        } else if pi < pLen && (patternLower[pi] == 63 || patternLower[pi] == sc) {
+          si &+= 1; pi &+= 1
         } else if starIdx != -1 {
           pi = starIdx &+ 1; matchIdx &+= 1; si = matchIdx
         } else {
@@ -315,6 +315,7 @@ public enum FileSearch {
       var cursor = 0
       var activeWorkers = 0
       var visited = 0
+      var reserved = 0
       var skipped = 0
       var matches: [FileEntry] = []
       var error: Error? = nil
@@ -355,9 +356,54 @@ public enum FileSearch {
       let vlnkRaw = UInt32(VLNK.rawValue)
 
       var localSubdirs: [(URL, URL)] = []
-      var localMatches: [FileEntry] = []
-      var localVisited = 0
       var localSkipped = 0
+      // Reserve visits in small blocks so the common path takes no lock
+      // per filename. Unused slots return when a directory ends.
+      var reserved = 0
+      var remaining = 0
+      func settleVisits() {
+        state.visited += reserved - remaining
+        state.reserved -= reserved
+        reserved = 0
+        remaining = 0
+      }
+      func visit() -> Bool {
+        if remaining == 0 {
+          state.cond.lock()
+          defer { state.cond.unlock() }
+          settleVisits()
+          while !state.stop && state.visited < 30_000 && state.visited + state.reserved == 30_000 {
+            state.cond.wait()
+          }
+          guard !state.stop, state.visited < 30_000 else { return false }
+          reserved = min(128, 30_000 - state.visited - state.reserved)
+          state.reserved += reserved
+          remaining = reserved
+        }
+        remaining -= 1
+        return true
+      }
+      func addMatch(_ entry: FileEntry) -> Bool {
+        state.cond.lock()
+        defer { state.cond.unlock() }
+        guard !state.stop else { return false }
+        state.matches.append(entry)
+        if state.matches.count == 1_000 {
+          state.stop = true
+          state.cond.broadcast()
+          return false
+        }
+        return true
+      }
+      defer {
+        state.cond.lock()
+        settleVisits()
+        state.skipped += localSkipped
+        if state.visited >= 30_000 { state.stop = true }
+        if !state.stop { state.queue.append(contentsOf: localSubdirs) }
+        state.cond.broadcast()
+        state.cond.unlock()
+      }
 
       while true {
         if cancelled() {
@@ -378,10 +424,10 @@ public enum FileSearch {
             if let snap = try? DirectoryReader.read(displayURL) {
               localSkipped += snap.skippedCount
               for entry in snap.entries where showHidden || !entry.isHidden {
-                localVisited += 1
+                guard visit() else { return }
                 do {
                   if try matchName(entry.name), filters.matches(entry, now: now) {
-                    localMatches.append(entry)
+                    guard addMatch(entry) else { return }
                   }
                 } catch {
                   state.cond.lock()
@@ -450,20 +496,11 @@ public enum FileSearch {
           let isHidden = (bsdFlags & UInt32(UF_HIDDEN)) != 0 || finderInvisible || rawBytes[0] == 46
           if !showHidden && isHidden { continue }
 
-          localVisited += 1
+          guard visit() else { return }
 
           let isLink = objType == vlnkRaw
           let isDir = objType == vdirRaw
-          let isPkg: Bool
-          if isDir {
-            if finderHasBundle { isPkg = true }
-            else {
-              let ext = FileEntry.fastExtension(of: name)
-              isPkg = !ext.isEmpty && DirectoryReader.isPackageExtension(ext)
-            }
-          } else {
-            isPkg = false
-          }
+          let isPkg = isDir && DirectoryReader.isPackageDirectory(name, in: resolvedURL, hasBundleFlag: finderHasBundle)
 
           if filters.scope == .descendants && isDir && !isLink && !isPkg {
             localSubdirs.append((displayURL.appendingPathComponent(name, isDirectory: true),
@@ -499,28 +536,10 @@ public enum FileSearch {
           if filters.matchesDateFast(full, todayStart: todayStart, todayEnd: todayEnd, weekCutoff: weekCutoff, monthCutoff: monthCutoff)
               && filters.matchesSize(full)
               && (filters.tag.isEmpty || FinderTags.matches(full.url, query: filters.tag)) {
-            localMatches.append(full)
+            guard addMatch(full) else { return }
           }
         }
       }
-
-      state.cond.lock()
-      state.visited += localVisited
-      state.skipped += localSkipped
-      if !localMatches.isEmpty {
-        let remaining = max(0, 1_000 - state.matches.count)
-        if remaining > 0 {
-          state.matches.append(contentsOf: localMatches.prefix(remaining))
-        }
-      }
-      if state.visited >= 30_000 || state.matches.count >= 1_000 {
-        state.stop = true
-        state.cond.broadcast()
-      } else if !localSubdirs.isEmpty {
-        state.queue.append(contentsOf: localSubdirs)
-        state.cond.broadcast()
-      }
-      state.cond.unlock()
     }
 
     if workerCount == 1 {

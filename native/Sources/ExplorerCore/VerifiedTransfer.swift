@@ -558,52 +558,59 @@ private struct TransferTree {
     return try withExtendedLifetime(held) { try body(directory, components.last!) }
   }
 
-  /// Open & validate all directory descriptors for a known tree once to avoid O(depth) re-walks per file.
-  private func openDirectoryCache(nodes: [TransferNode], expected: [String: TransferNode]) throws -> [String: TransferFD] {
-    try parent.validate()
-    let sidecars = parent.usesSidecars
-    var cache: [String: TransferFD] = [:]
-    for node in nodes where node.stamp.type == S_IFDIR {
-      let parentKey: String
-      let leafName: String
-      if node.relative.isEmpty {
-        parentKey = "__root__"
-        leafName = name
-      } else if let slash = node.relative.lastIndex(of: "/") {
-        parentKey = String(node.relative[..<slash])
-        leafName = String(node.relative[node.relative.index(after: slash)...])
-      } else {
-        parentKey = ""
-        leafName = node.relative
-      }
-      let parentFD = parentKey == "__root__" ? parent.fd.raw : cache[parentKey]!.raw
-      guard let expectedNode = expected[node.relative],
-            try expectedNode.stamp.sameObject(Self.stamp(parentFD, leafName, knownUsesSidecars: sidecars)) else {
-        throw VerifiedTransfer.failure("文件夹已发生变化，已停止操作。")
-      }
-      let dirFD = try TransferFD(openat(parentFD, leafName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC))
-      guard try expectedNode.stamp.sameObject(dirFD.stamp(usesSidecars: sidecars)) else {
-        throw VerifiedTransfer.failure("文件夹已发生变化，已停止操作。")
-      }
-      cache[node.relative] = dirFD
-    }
-    return cache
-  }
+  /// Keep a bounded working set per tree. Workers retain the returned handle
+  /// through their last syscall, even if another worker evicts it.
+  private final class DirectoryCache {
+    private let tree: TransferTree
+    private let lock = NSLock()
+    private var directories: [String: TransferFD] = [:]
+    private let capacity: Int
 
-  private func splitParent(_ relative: String) -> (parentKey: String, leaf: String) {
-    if relative.isEmpty { return ("__root__", name) }
-    if let slash = relative.lastIndex(of: "/") {
-      return (String(relative[..<slash]), String(relative[relative.index(after: slash)...]))
+    init(_ tree: TransferTree) throws {
+      try tree.parent.validate()
+      self.tree = tree
+      var limit = rlimit()
+      let soft = getrlimit(RLIMIT_NOFILE, &limit) == 0 ? limit.rlim_cur : 256
+      capacity = Int(min(64, soft / 8))
     }
-    return ("", relative)
+
+    func parent(of relative: String, expected: [String: TransferNode]) throws -> (TransferFD, String) {
+      // The tree itself lives in the anchor. All other keys are real paths,
+      // including the empty string for children of the tree root.
+      if relative.isEmpty { return (tree.parent.fd, tree.name) }
+      let key: String, leaf: String
+      if let slash = relative.lastIndex(of: "/") {
+        key = String(relative[..<slash])
+        leaf = String(relative[relative.index(after: slash)...])
+      } else {
+        key = ""
+        leaf = relative
+      }
+      lock.lock()
+      defer { lock.unlock() }
+      if let cached = directories[key] { return (cached, leaf) }
+      if directories.count >= capacity { directories.removeAll(keepingCapacity: true) }
+      guard let node = expected[key], node.stamp.type == S_IFDIR else {
+        throw VerifiedTransfer.failure("文件夹已发生变化，已停止操作。")
+      }
+      let handle = try tree.withParent(key, expected: expected) { fd, name -> TransferFD in
+        let opened = try TransferFD(openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC))
+        guard try node.stamp.sameObject(opened.stamp(usesSidecars: tree.parent.usesSidecars)) else {
+          throw VerifiedTransfer.failure("文件夹已发生变化，已停止操作。")
+        }
+        return opened
+      }
+      if capacity > 0 { directories[key] = handle }
+      return (handle, leaf)
+    }
   }
 
   func restore(_ source: [TransferNode], from tree: TransferTree, target: [TransferNode], hooks: TransferHooks, updated: ((TransferNode) -> Void)? = nil) throws {
     let index = Dictionary(uniqueKeysWithValues: target.map { ($0.relative, $0) })
     let sourceIndex = Dictionary(uniqueKeysWithValues: source.map { ($0.relative, $0) })
     let useFast = PerfConfig.o6UIAndTransferTightening && hooks.checkpoint == nil
-    let targetDirs: [String: TransferFD]? = useFast ? try openDirectoryCache(nodes: target, expected: index) : nil
-    let sourceDirs: [String: TransferFD]? = useFast ? try tree.openDirectoryCache(nodes: source, expected: sourceIndex) : nil
+    let targetDirs = useFast ? try DirectoryCache(self) : nil
+    let sourceDirs = useFast ? try DirectoryCache(tree) : nil
     let destSidecars = parent.usesSidecars
     let srcSidecars = tree.parent.usesSidecars
 
@@ -650,11 +657,11 @@ private struct TransferTree {
       }
 
       if let targetDirs, let sourceDirs {
-        let (tKey, tLeaf) = splitParent(node.relative)
-        let (sKey, sLeaf) = tree.splitParent(node.relative)
-        let tParent = tKey == "__root__" ? parent.fd.raw : targetDirs[tKey]!.raw
-        let sParent = sKey == "__root__" ? tree.parent.fd.raw : sourceDirs[sKey]!.raw
-        try restoreIn(targetParent: tParent, targetName: tLeaf, sourceParent: sParent, sourceName: sLeaf)
+        let (to, tLeaf) = try targetDirs.parent(of: node.relative, expected: index)
+        let (from, sLeaf) = try sourceDirs.parent(of: node.relative, expected: sourceIndex)
+        try withExtendedLifetime((to, from)) {
+          try restoreIn(targetParent: to.raw, targetName: tLeaf, sourceParent: from.raw, sourceName: sLeaf)
+        }
       } else {
         try withParent(node.relative, expected: index) { tParent, tName in
           try tree.withParent(node.relative, expected: sourceIndex) { sParent, sName in
@@ -675,12 +682,12 @@ private struct TransferTree {
     var lost = false
 
     if useFast {
-      try parent.validate()
-      var destDirFDs: [String: TransferFD] = [:]
+      let destDirFDs = try DirectoryCache(self)
       for node in nodes {
         try hooks.control?.check()
-        let (pKey, leaf) = splitParent(node.relative)
-        let dirFD = pKey == "__root__" ? parent.fd.raw : destDirFDs[pKey]!.raw
+        let (directory, leaf) = try destDirFDs.parent(of: node.relative, expected: owned)
+        defer { withExtendedLifetime(directory) {} }
+        let dirFD = directory.raw
         if destSidecars {
           var companionInfo = stat()
           guard fstatat(dirFD, "._" + leaf, &companionInfo, AT_SYMLINK_NOFOLLOW) != 0 else { throw VerifiedTransfer.posix(EEXIST) }
@@ -690,7 +697,6 @@ private struct TransferTree {
         if node.stamp.type == S_IFDIR {
           guard mkdirat(dirFD, leaf, 0o700) == 0 else { throw VerifiedTransfer.posix() }
           file = try TransferFD(openat(dirFD, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC))
-          destDirFDs[node.relative] = file
         } else if node.stamp.type == S_IFLNK {
           guard let link = node.link, symlinkat(link, dirFD, leaf) == 0 else { throw VerifiedTransfer.posix() }
           file = try TransferFD(openat(dirFD, leaf, O_RDWR | O_SYMLINK | O_CLOEXEC))
@@ -700,7 +706,7 @@ private struct TransferTree {
         owned[node.relative] = TransferNode(relative: node.relative, stamp: try file.stamp(usesSidecars: destSidecars), link: node.link, companion: try AppleDoubleCompanion.stamp(in: dirFD, primary: leaf, knownUsesSidecars: destSidecars))
       }
 
-      let sourceDirFDs = try source.openDirectoryCache(nodes: nodes, expected: sourceIndex)
+      let sourceDirFDs = try DirectoryCache(source)
       let regularNodes = nodes.filter { $0.stamp.type == S_IFREG }
       let nonRegularNodes = nodes.reversed().filter { $0.stamp.type != S_IFREG }
 
@@ -728,12 +734,14 @@ private struct TransferTree {
 
             do {
               try hooks.control?.check()
-              let (sKey, sLeaf) = source.splitParent(node.relative)
-              let sDir = sKey == "__root__" ? source.parent.fd.raw : sourceDirFDs[sKey]!.raw
+              let (sHandle, sLeaf) = try sourceDirFDs.parent(of: node.relative, expected: sourceIndex)
+              defer { withExtendedLifetime(sHandle) {} }
+              let sDir = sHandle.raw
               let from = try TransferFD(openat(sDir, sLeaf, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW))
               try node.stamp.requireUnchanged(from.stamp(usesSidecars: srcSidecars), control: hooks.control, stage: "copy.source_changed")
-              let (dKey, dLeaf) = splitParent(node.relative)
-              let dDir = dKey == "__root__" ? parent.fd.raw : destDirFDs[dKey]!.raw
+              let (dHandle, dLeaf) = try destDirFDs.parent(of: node.relative, expected: ownedSnapshot)
+              defer { withExtendedLifetime(dHandle) {} }
+              let dDir = dHandle.raw
               let to = try TransferFD(openat(dDir, dLeaf, O_RDWR | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW))
               guard let expected = ownedSnapshot[node.relative], try expected.stamp.sameObject(to.stamp(usesSidecars: destSidecars)) else {
                 throw VerifiedTransfer.posix(ESTALE)
@@ -761,12 +769,14 @@ private struct TransferTree {
       } else {
         for node in regularNodes {
           try hooks.control?.check()
-          let (sKey, sLeaf) = source.splitParent(node.relative)
-          let sDir = sKey == "__root__" ? source.parent.fd.raw : sourceDirFDs[sKey]!.raw
+          let (sHandle, sLeaf) = try sourceDirFDs.parent(of: node.relative, expected: sourceIndex)
+          defer { withExtendedLifetime(sHandle) {} }
+          let sDir = sHandle.raw
           let from = try TransferFD(openat(sDir, sLeaf, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW))
           try node.stamp.requireUnchanged(from.stamp(usesSidecars: srcSidecars), control: hooks.control, stage: "copy.source_changed")
-          let (dKey, dLeaf) = splitParent(node.relative)
-          let dDir = dKey == "__root__" ? parent.fd.raw : destDirFDs[dKey]!.raw
+          let (dHandle, dLeaf) = try destDirFDs.parent(of: node.relative, expected: owned)
+          defer { withExtendedLifetime(dHandle) {} }
+          let dDir = dHandle.raw
           let to = try TransferFD(openat(dDir, dLeaf, O_RDWR | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW))
           guard let expected = owned[node.relative], try expected.stamp.sameObject(to.stamp(usesSidecars: destSidecars)) else { throw VerifiedTransfer.posix(ESTALE) }
           defer { if let stamp = try? to.stamp(usesSidecars: destSidecars) { owned[node.relative] = TransferNode(relative: node.relative, stamp: stamp, link: nil, companion: try? AppleDoubleCompanion.stamp(in: dDir, primary: dLeaf, knownUsesSidecars: destSidecars)) } }
@@ -779,12 +789,14 @@ private struct TransferTree {
       // Apply symlink & directory metadata bottom-up after all regular files are written
       for node in nonRegularNodes {
         try hooks.control?.check()
-        let (sKey, sLeaf) = source.splitParent(node.relative)
-        let sDir = sKey == "__root__" ? source.parent.fd.raw : sourceDirFDs[sKey]!.raw
+        let (sHandle, sLeaf) = try sourceDirFDs.parent(of: node.relative, expected: sourceIndex)
+        defer { withExtendedLifetime(sHandle) {} }
+        let sDir = sHandle.raw
         let from = try TransferFD(openat(sDir, sLeaf, O_RDONLY | O_CLOEXEC | O_NONBLOCK | (node.stamp.type == S_IFLNK ? O_SYMLINK : O_NOFOLLOW)))
         try node.stamp.requireUnchanged(from.stamp(usesSidecars: srcSidecars), control: hooks.control, stage: "copy.source_changed")
-        let (dKey, dLeaf) = splitParent(node.relative)
-        let dDir = dKey == "__root__" ? parent.fd.raw : destDirFDs[dKey]!.raw
+        let (dHandle, dLeaf) = try destDirFDs.parent(of: node.relative, expected: owned)
+        defer { withExtendedLifetime(dHandle) {} }
+        let dDir = dHandle.raw
         let to = try TransferFD(openat(dDir, dLeaf, O_CLOEXEC | O_NONBLOCK | (node.stamp.type == S_IFDIR ? O_RDONLY | O_DIRECTORY | O_NOFOLLOW : O_RDWR | O_SYMLINK)))
         guard let expected = owned[node.relative], try expected.stamp.sameObject(to.stamp(usesSidecars: destSidecars)) else { throw VerifiedTransfer.posix(ESTALE) }
         defer { if let stamp = try? to.stamp(usesSidecars: destSidecars) { owned[node.relative] = TransferNode(relative: node.relative, stamp: stamp, link: node.link, companion: try? AppleDoubleCompanion.stamp(in: dDir, primary: dLeaf, knownUsesSidecars: destSidecars)) } }
@@ -1079,6 +1091,7 @@ enum VerifiedTransfer {
     sourceParent: TransferAnchor,
     sourceName: String,
     sourceURL: URL,
+    expectedSource: TransferStamp,
     destAnchor: TransferAnchor,
     destName: String,
     destURL: URL,
@@ -1092,23 +1105,51 @@ enum VerifiedTransfer {
     let payloadURL = stage.url.appendingPathComponent(payloadName)
     let fsName = destAnchor.fsName
 
-    func cleanupOwnedPayload() {
-      guard !published, let owned = copiedOwnedStamp else { return }
-      if let current = try? stage.entry(payloadName), owned.sameObject(current) {
-        _ = unlinkat(stage.fd.raw, payloadName, 0)
+    // A published file or a payload we cannot prove we own must never be
+    // retried as an ordinary collision. Preserve it and report its location.
+    func recoverAfterFailure() -> URL? {
+      if published { return destAnchor.recoveryURL.appendingPathComponent(destName) }
+      var info = stat()
+      if fstatat(stage.fd.raw, payloadName, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+        if let owned = copiedOwnedStamp, owned.sameObject(TransferStamp(info)),
+           unlinkat(stage.fd.raw, payloadName, 0) == 0 { return nil }
+      } else if errno == ENOENT {
+        return nil
       }
+      return stage.recoveryURL.appendingPathComponent(payloadName)
     }
 
     do {
       let (before, hasExtSec) = try FileTransferControl.measure(control, "capture.source.initial", phase: .preparing) {
         try sourceParent.entryWithExtendedSecurity(sourceName)
       }
-      guard before.type == S_IFREG else { throw VerifiedTransfer.posix(EINVAL) }
+      guard before.type == S_IFREG, expectedSource.unchanged(before) else {
+        throw failure("项目在传输期间发生变化，已停止操作。")
+      }
       try destAnchor.requireAbsent(destName)
 
-      var warning: String? = nil
+      // Bind both sides to the directories validated at preflight. Even a
+      // transient rename of a parent must not redirect the bytes being copied.
+      let from = try TransferFD(openat(sourceParent.fd.raw, sourceName, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW))
+      try before.requireUnchanged(from.stamp(usesSidecars: false), control: control, stage: "copy.source_changed")
+      var warning: String?
       try FileTransferControl.measure(control, "copy.entries", phase: .copying) {
-        if try NativeTransferCopy.copy(sourceURL, to: payloadURL, total: before.size, control: control, moving: false, recursive: false) {
+        try control?.check()
+        if before.device == stage.original.device && fsName == "apfs" {
+          control?.report(sourceURL, completed: 0, total: before.size)
+          try control?.check()
+          let cloned = FileTransferControl.measure(control, "copy.system", phase: .copying) {
+            fclonefileat(from.raw, stage.fd.raw, payloadName, UInt32(CLONE_ACL | CLONE_NOOWNERCOPY))
+          }
+          if cloned == 0 {
+            control?.report(sourceURL, completed: before.size, total: before.size)
+            return
+          }
+        }
+        let target = try TransferFD(openat(stage.fd.raw, payloadName, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600))
+        defer { copiedOwnedStamp = try? target.stamp(usesSidecars: false) }
+        if try NativeTransferCopy.copyDescriptors(from.raw, to: target.raw, sourceURL: sourceURL, destinationURL: payloadURL,
+                                                  total: before.size, control: control, moving: false, link: false) {
           warning = NL("部分文件属性无法保留：{0}", destURL.path)
         }
       }
@@ -1135,7 +1176,6 @@ enum VerifiedTransfer {
           if copied.birth != before.birth || copied.modified != before.modified {
             try restoreDates(file.raw, before)
           }
-          let from = try TransferFD(openat(sourceParent.fd.raw, sourceName, flags))
           try before.requireUnchanged(from.stamp(usesSidecars: false), control: control, stage: "properties.source_changed")
           let afterStamp = try file.stamp(usesSidecars: false)
           if before.mode & 0o222 == 0 && afterStamp.mode & 0o222 != 0 {
@@ -1145,6 +1185,7 @@ enum VerifiedTransfer {
              try NativeTransferCopy.explicitACL(file.raw) != expectedACL {
             throw failure("目标校验失败，来源已保留。")
           }
+          copiedOwnedStamp = afterStamp
           expectedTarget = afterStamp
         }
       }
@@ -1171,6 +1212,14 @@ enum VerifiedTransfer {
       }
 
       try FileTransferControl.measure(control, "publish", phase: .publishing) {
+        try control?.check()
+        try sourceParent.validate()
+        var current = stat()
+        guard lstat(sourceURL.path, &current) == 0, before.unchanged(TransferStamp(current)) else {
+          throw failure("项目在传输期间发生变化，已停止操作。")
+        }
+        try stage.validate()
+        try destAnchor.validate()
         guard renameatx_np(stage.fd.raw, payloadName, destAnchor.fd.raw, destName, UInt32(RENAME_EXCL)) == 0 else {
           throw posix()
         }
@@ -1192,8 +1241,19 @@ enum VerifiedTransfer {
       )
       return (item, final.identity)
     } catch {
-      cleanupOwnedPayload()
-      throw error
+      let recovery = recoverAfterFailure()
+      let cancelled = error is CancellationError || control?.isCancelled == true
+      guard recovery != nil || cancelled || (error as? NativeTransferCopy.Failure)?.handled == true else {
+        throw error
+      }
+      let detail = cancelled ? NL("已取消") : error.localizedDescription
+      let message = detail + (recovery.map { " " + NL("恢复位置：{0}", $0.path) } ?? "")
+      throw FileTransferFailure(item: FileTransferItem(
+        source: sourceURL, destination: destURL,
+        outcome: cancelled ? .cancelled : recovery == nil || published ? .failed : .cleanupIncomplete,
+        method: .systemCopy, contentVerified: false, datesVerified: false,
+        recoveryLocations: recovery.map { [$0] } ?? [], message: message
+      ), handled: true)
     }
   }
 

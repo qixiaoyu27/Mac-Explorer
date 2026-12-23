@@ -519,6 +519,7 @@ public enum FileActions {
         let input: URL
         let source: URL
         let srcAnchor: TransferAnchor
+        let expectedSource: TransferStamp
         let srcName: String
         let destName: String
         let destURL: URL
@@ -527,6 +528,7 @@ public enum FileActions {
       enum FastOutcome {
         case moved(String)
         case copied(FileTransferItem, String)
+        case failed(FileTransferItem)
         case cancelled
         case fallback
       }
@@ -565,7 +567,7 @@ public enum FileActions {
                 guard let source = try? validatedURL(input),
                       let srcAnchor = try? batch.sourceAnchor(for: source.deletingLastPathComponent()),
                       !srcAnchor.original.sameObject(batch.destAnchor.original) else { break }
-                if !move && srcAnchor.usesSidecars { break }
+                if srcAnchor.usesSidecars || batch.destAnchor.usesSidecars { break }
                 let name = source.lastPathComponent
                 var srcSt = stat()
                 guard fstatat(srcAnchor.fd.raw, name, &srcSt, AT_SYMLINK_NOFOLLOW) == 0 else { break }
@@ -583,7 +585,7 @@ public enum FileActions {
                 seen.insert(input)
                 chunkNames.insert(folded)
                 chunk.append(FastItem(
-                  input: input, source: source, srcAnchor: srcAnchor,
+                  input: input, source: source, srcAnchor: srcAnchor, expectedSource: TransferStamp(srcSt),
                   srcName: name, destName: name, destURL: validatedDir.appendingPathComponent(name)
                 ))
                 cursor += 1
@@ -603,11 +605,8 @@ public enum FileActions {
             }
           }
           if !anchorsOK {
-            for item in chunk {
-              if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break outer }
-              processSequential(item.input)
-            }
-            continue outer
+            errors.append(NL("文件夹已发生变化，已停止操作。"))
+            break outer
           }
 
           var outcomes = [FastOutcome](repeating: .fallback, count: chunk.count)
@@ -634,11 +633,13 @@ public enum FileActions {
               guard let stageRef else { return .fallback }
               do {
                 let (transferItem, destId) = try VerifiedTransfer.performFastLooseFileCopy(
-                  sourceParent: item.srcAnchor, sourceName: item.srcName, sourceURL: item.source,
+                  sourceParent: item.srcAnchor, sourceName: item.srcName, sourceURL: item.source, expectedSource: item.expectedSource,
                   destAnchor: batch.destAnchor, destName: item.destName, destURL: item.destURL,
                   stage: stageRef, payloadName: payloadNames[i], control: controlRef
                 )
                 return .copied(transferItem, destId)
+              } catch let failure as FileTransferFailure {
+                return .failed(failure.item)
               } catch is CancellationError {
                 return .cancelled
               } catch {
@@ -671,6 +672,8 @@ public enum FileActions {
             for i in 0..<chunk.count { outcomes[i] = runOne(i) }
           }
 
+          // All workers have joined. Cancellation stops retries and future chunks,
+          // but later slots may already be on disk and must remain undoable.
           for i in 0..<chunk.count {
             let item = chunk[i]
             switch outcomes[i] {
@@ -683,12 +686,25 @@ public enum FileActions {
               if let msg = transferItem.message { errors.append(msg) }
               succeeded.append(item.destURL)
               changes.append(FileActionChange(source: item.source, destination: item.destURL, kind: .copy, destinationIdentity: destId))
+            case .failed(let transfer):
+              transfers.append(transfer)
+              if let message = transfer.message { errors.append("\(item.input.path): \(message)") }
             case .cancelled:
               if errors.isEmpty { errors.append(NL("已取消")) }
-              break outer
             case .fallback:
-              if hooks.control?.isCancelled == true { if errors.isEmpty { errors.append(NL("已取消")) }; break outer }
-              processSequential(item.input)
+              if hooks.control?.isCancelled == true {
+                if errors.isEmpty { errors.append(NL("已取消")) }
+              } else if (try? item.srcAnchor.validate()) == nil ||
+                          (try? requiredInfo(item.source)).map({ item.expectedSource.unchanged(TransferStamp($0)) }) != true {
+                // A failed verification must not silently retry using a replacement path.
+                let message = NL("项目在传输期间发生变化，已停止操作。")
+                errors.append("\(item.input.path): \(message)")
+                transfers.append(FileTransferItem(source: item.input, destination: item.destURL, outcome: .failed,
+                  method: move ? .rename : .systemCopy, contentVerified: false, datesVerified: false,
+                  recoveryLocations: [], message: message))
+              } else {
+                processSequential(item.input)
+              }
             }
           }
           continue outer

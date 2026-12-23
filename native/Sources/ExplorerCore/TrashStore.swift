@@ -220,22 +220,33 @@ public struct TrashStore: Sendable {
   /// Recursively remove a confirmed top-level trash directory via open directory FDs.
   /// Never follows symlinks (uses O_NOFOLLOW and d_type / AT_SYMLINK_NOFOLLOW).
   private static func removeConfirmedDirectoryTree(parentFD: Int32, name: String, expectedIdentity: String, fullPath: String) throws {
-    let dirFD = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard dirFD >= 0 else {
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath])
-    }
-    var dirStat = stat()
-    guard fstat(dirFD, &dirStat) == 0 else {
-      let code = errno
-      Darwin.close(dirFD)
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: fullPath])
-    }
-    guard identityFromStat(dirStat) == expectedIdentity else {
-      Darwin.close(dirFD)
-      throw NSError(domain: "NativeTrash", code: 1, userInfo: [NSLocalizedDescriptionKey: NL("项目已发生变化，已跳过；请刷新后重试。")])
-    }
-    if dirStat.st_mode & 0o700 != 0o700 {
-      _ = fchmod(dirFD, (dirStat.st_mode & 0o7777) | 0o700)
+    // Retain the opened directory until unlink succeeds. If traversal or
+    // removal fails, restore permissions on that exact object, never by path.
+    func removeDirectory(_ parent: Int32, _ leaf: String, _ path: String, identity: String? = nil,
+                         contents: (Int32, String) throws -> Void) throws {
+      func failure(_ code: Int32 = errno) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
+      }
+      let fd = openat(parent, leaf, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { throw failure() }
+      defer { Darwin.close(fd) }
+      var original = stat()
+      guard fstat(fd, &original) == 0 else { throw failure() }
+      if let identity, identityFromStat(original) != identity {
+        throw NSError(domain: "NativeTrash", code: 1, userInfo: [NSLocalizedDescriptionKey: NL("项目已发生变化，已跳过；请刷新后重试。")])
+      }
+      let mode = original.st_mode & 0o7777
+      let changed = mode & 0o700 != 0o700 && fchmod(fd, mode | 0o700) == 0
+      do {
+        try contents(fd, path)
+        var current = stat()
+        guard fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW) == 0 else { throw failure() }
+        guard current.st_dev == original.st_dev, current.st_ino == original.st_ino else { throw failure(ESTALE) }
+        guard unlinkat(parent, leaf, AT_REMOVEDIR) == 0 else { throw failure() }
+      } catch {
+        if changed && fchmod(fd, mode) != 0 { throw failure() }
+        throw error
+      }
     }
 
     func removeRecursive(fd: Int32, path: String) throws {
@@ -279,95 +290,58 @@ public struct TrashStore: Sendable {
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path])
       }
       for sub in subdirs {
-        let subFD = openat(fd, sub, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard subFD >= 0 else {
-          throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path + "/" + sub])
-        }
-        var subStat = stat()
-        if fstat(subFD, &subStat) == 0 && (subStat.st_mode & 0o700) != 0o700 {
-          _ = fchmod(subFD, (subStat.st_mode & 0o7777) | 0o700)
-        }
-        do {
-          try removeRecursive(fd: subFD, path: path + "/" + sub)
-        } catch {
-          Darwin.close(subFD)
-          throw error
-        }
-        Darwin.close(subFD)
-        if unlinkat(fd, sub, AT_REMOVEDIR) != 0 {
-          throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path + "/" + sub])
-        }
+        try removeDirectory(fd, sub, path + "/" + sub, contents: removeRecursive)
       }
     }
 
-    // Read top-level children of the confirmed trash folder; parallelize across up to 4 workers when >= 4 children.
-    let topDup = dup(dirFD)
-    guard topDup >= 0 else {
-      let code = errno
-      Darwin.close(dirFD)
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: fullPath])
-    }
-    guard let topStream = fdopendir(topDup) else {
-      let code = errno
-      Darwin.close(topDup)
-      Darwin.close(dirFD)
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: fullPath])
-    }
-    var topEntries: [(name: String, isDir: Bool)] = []
-    errno = 0
-    while let entry = readdir(topStream) {
-      let dType = entry.pointee.d_type
-      let child = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-        pointer.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+    try removeDirectory(parentFD, name, fullPath, identity: expectedIdentity) { dirFD, fullPath in
+      // Read top-level children of the confirmed trash folder; parallelize across up to 4 workers when >= 4 children.
+      let topDup = dup(dirFD)
+      guard topDup >= 0 else {
+        let code = errno
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: fullPath])
       }
-      if child == "." || child == ".." { errno = 0; continue }
-      var isDir = false
-      if dType == UInt8(DT_DIR) {
-        isDir = true
-      } else if dType == UInt8(DT_UNKNOWN) {
-        var st = stat()
-        if fstatat(dirFD, child, &st, AT_SYMLINK_NOFOLLOW) == 0 && (st.st_mode & S_IFMT) == S_IFDIR {
-          isDir = true
-        }
+      guard let topStream = fdopendir(topDup) else {
+        let code = errno
+        Darwin.close(topDup)
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: fullPath])
       }
-      topEntries.append((child, isDir))
+      var topEntries: [(name: String, isDir: Bool)] = []
       errno = 0
-    }
-    let readErr = errno
-    closedir(topStream)
-    if readErr != 0 {
-      Darwin.close(dirFD)
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(readErr), userInfo: [NSFilePathErrorKey: fullPath])
-    }
+      while let entry = readdir(topStream) {
+        let dType = entry.pointee.d_type
+        let child = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+          pointer.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+        }
+        if child == "." || child == ".." { errno = 0; continue }
+        var isDir = false
+        if dType == UInt8(DT_DIR) {
+          isDir = true
+        } else if dType == UInt8(DT_UNKNOWN) {
+          var st = stat()
+          if fstatat(dirFD, child, &st, AT_SYMLINK_NOFOLLOW) == 0 && (st.st_mode & S_IFMT) == S_IFDIR {
+            isDir = true
+          }
+        }
+        topEntries.append((child, isDir))
+        errno = 0
+      }
+      let readErr = errno
+      closedir(topStream)
+      if readErr != 0 {
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(readErr), userInfo: [NSFilePathErrorKey: fullPath])
+      }
 
-    func removeTopChild(_ item: (name: String, isDir: Bool)) throws {
-      if item.isDir {
-        let subFD = openat(dirFD, item.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard subFD >= 0 else {
-          throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath + "/" + item.name])
-        }
-        var subStat = stat()
-        if fstat(subFD, &subStat) == 0 && (subStat.st_mode & 0o700) != 0o700 {
-          _ = fchmod(subFD, (subStat.st_mode & 0o7777) | 0o700)
-        }
-        do {
-          try removeRecursive(fd: subFD, path: fullPath + "/" + item.name)
-        } catch {
-          Darwin.close(subFD)
-          throw error
-        }
-        Darwin.close(subFD)
-        if unlinkat(dirFD, item.name, AT_REMOVEDIR) != 0 {
-          throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath + "/" + item.name])
-        }
-      } else {
-        if unlinkat(dirFD, item.name, 0) != 0 {
-          throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath + "/" + item.name])
+      func removeTopChild(_ item: (name: String, isDir: Bool)) throws {
+        if item.isDir {
+          try removeDirectory(dirFD, item.name, fullPath + "/" + item.name, contents: removeRecursive)
+        } else {
+          if unlinkat(dirFD, item.name, 0) != 0 {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath + "/" + item.name])
+          }
         }
       }
-    }
 
-    do {
       if topEntries.count >= 4 {
         let lock = NSLock()
         var nextIdx = 0
@@ -399,14 +373,6 @@ public struct TrashStore: Sendable {
           try removeTopChild(item)
         }
       }
-    } catch {
-      Darwin.close(dirFD)
-      throw error
-    }
-
-    Darwin.close(dirFD)
-    if unlinkat(parentFD, name, AT_REMOVEDIR) != 0 {
-      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: fullPath])
     }
   }
 
