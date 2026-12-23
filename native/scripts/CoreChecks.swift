@@ -114,8 +114,20 @@ struct CoreValidation {
       try check(result.map(\.url) == (ascending ? sameNames.reversed().map(\.url) : sameNames.map(\.url)), "Created equal names use literal paths")
     }
     let kinds = [entry("z.txt"), entry("z.jpg"), entry("a.txt"), entry("a.jpg")]
-    try check(names(kinds, sort: .kind) == ["a.txt", "z.txt", "a.jpg", "z.jpg"], "Localized kind ascending")
-    try check(names(kinds, sort: .kind, ascending: false) == ["z.jpg", "a.jpg", "z.txt", "a.txt"], "Localized kind descending")
+    // The standalone fixture uses source labels. Han and Latin scripts
+    // collate in different orders under Chinese and English locales.
+    do {
+      let savedMode = NativeLanguage.mode
+      defer { NativeLanguage.mode = savedMode }
+      for (mode, expected) in [
+        ("zh-CN", ["a.txt", "z.txt", "a.jpg", "z.jpg"]),
+        ("en", ["a.jpg", "z.jpg", "a.txt", "z.txt"])
+      ] {
+        NativeLanguage.mode = mode
+        try check(names(kinds, sort: .kind) == expected, "Localized kind ascending (\(mode))")
+        try check(names(kinds, sort: .kind, ascending: false) == Array(expected.reversed()), "Localized kind descending (\(mode))")
+      }
+    }
     let ties = [entry("Résumé.txt", path: "c/Résumé.txt"), entry("resume.txt", path: "a/resume.txt"), entry("RESUME.txt", path: "b/RESUME.txt")]
     for sort in EntrySort.allCases {
       let ascending = EntryQuery.apply(ties, showHidden: true, query: "", sort: sort, ascending: true)
