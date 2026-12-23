@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="356" viewBox="0 0 880 356" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">浏览与搜索</title>
+  <desc id="desc">读取 1 万项 v1.15.0 71.28 ms, 优化后 11.28 ms · 按类型排序 1 万项 v1.15.0 394.41 ms, 优化后 10.63 ms · 通配符搜索 2 万项 v1.15.0 150.51 ms, 优化后 5.24 ms · 加载 90 个缩略图 v1.15.0 100.19 ms, 优化后 19.30 ms · 切换视图并分组 5 千项 v1.15.0 299.32 ms, 优化后 68.03 ms</desc>
+  <style>
+    svg { --bg:#f7f9fc; --edge:#d8e0e9; --line:#e2e8f0; --ink:#17293f; --muted:#495e74; --old:#94a6ba; --new:#087ad1; --blue:#0467b3; --gain:#007458; --pill:#def5ed }
+    @media (prefers-color-scheme:dark) {
+      svg { --bg:#111923; --edge:#303d4c; --line:#253240; --ink:#edf3fa; --muted:#b6c5d6; --old:#687d94; --new:#59baff; --blue:#76c5ff; --gain:#65e5bc; --pill:#10382f }
+    }
+    text { font: 500 18px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","PingFang TC",sans-serif; font-variant-numeric:tabular-nums; fill:var(--ink) }
+    .header text { font-size:16px; font-weight:600; fill:var(--muted) }
+    .header .on,.on { fill:var(--blue); font-weight:700 }
+    .icon { fill:none; stroke:var(--blue); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+    .value { text-anchor:end; font-size:19px }
+    .ratio { text-anchor:middle; font-weight:700; fill:var(--gain) }
+  </style>
+  <rect x=".5" y=".5" width="879" height="355" rx="15" fill="var(--bg)" stroke="var(--edge)"/>
+  <g class="header">
+    <text x="24" y="32">操作</text>
+    <text x="270" y="32">耗时（毫秒）</text>
+    <text x="584" y="32" text-anchor="end">v1.15.0</text>
+    <text x="710" y="32" text-anchor="end" class="on">优化后</text>
+    <text x="802" y="32" text-anchor="middle">加速比</text>
+  </g>
+  <path d="M1 51H879 M24 111H856 M24 171H856 M24 231H856 M24 291H856" stroke="var(--line)"/>
+  <!-- Paired bars use a shared linear scale of 0–400 ms. Ratios use the source medians. -->
+  <g transform="translate(0 81)">
+    <path class="icon" transform="translate(22 -12)" d="M3 7v-1q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18"/>
+    <text x="58" y="6">读取 1 万项</text>
+    <rect x="270" y="-11" width="36.89" height="8" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="5.84" height="8" rx="3" fill="var(--new)"/>
+    <text class="value" x="584" y="6">71.28 ms</text>
+    <text class="value on" x="710" y="6">11.28 ms</text>
+    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
+    <text class="ratio" x="802" y="6">6.32×</text>
+  </g>
+  <g transform="translate(0 141)">
+    <path class="icon" transform="translate(22 -12)" d="M4 5h12M4 11h8M4 17h5M18 10v11m-4-4 4 4 4-4"/>
+    <text x="58" y="6">按类型排序 1 万项</text>
+    <rect x="270" y="-11" width="204.11" height="8" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="5.50" height="8" rx="3" fill="var(--new)"/>
+    <text class="value" x="584" y="6">394.41 ms</text>
+    <text class="value on" x="710" y="6">10.63 ms</text>
+    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
+    <text class="ratio" x="802" y="6">37.10×</text>
+  </g>
+  <g transform="translate(0 201)">
+    <path class="icon" transform="translate(22 -12)" d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5"/>
+    <text x="58" y="6">通配符搜索 2 万项</text>
+    <rect x="270" y="-11" width="77.89" height="8" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="2.71" height="8" rx="3" fill="var(--new)"/>
+    <text class="value" x="584" y="6">150.51 ms</text>
+    <text class="value on" x="710" y="6">5.24 ms</text>
+    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
+    <text class="ratio" x="802" y="6">28.72×</text>
+  </g>
+  <g transform="translate(0 261)">
+    <path class="icon" transform="translate(22 -12)" d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l5-5 4 4 5-6 4 5M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"/>
+    <text x="58" y="6">加载 90 个缩略图</text>
+    <rect x="270" y="-11" width="51.85" height="8" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="9.99" height="8" rx="3" fill="var(--new)"/>
+    <text class="value" x="584" y="6">100.19 ms</text>
+    <text class="value on" x="710" y="6">19.30 ms</text>
+    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
+    <text class="ratio" x="802" y="6">5.19×</text>
+  </g>
+  <g transform="translate(0 321)">
+    <path class="icon" transform="translate(22 -12)" d="M3 4h7v6H3ZM14 4h7v6h-7ZM3 14h7v6H3ZM14 14h7v6h-7Z"/>
+    <text x="58" y="6">切换视图并分组 5 千项</text>
+    <rect x="270" y="-11" width="154.90" height="8" rx="3" fill="var(--old)"/>
+    <rect x="270" y="3" width="35.21" height="8" rx="3" fill="var(--new)"/>
+    <text class="value" x="584" y="6">299.32 ms</text>
+    <text class="value on" x="710" y="6">68.03 ms</text>
+    <rect x="750" y="-17" width="104" height="34" rx="9" fill="var(--pill)"/>
+    <text class="ratio" x="802" y="6">4.40×</text>
+  </g>
+</svg>

@@ -7,6 +7,7 @@
   <p>
     <a href="#下載與安裝"><strong>一鍵安裝</strong></a> &nbsp;·&nbsp;
     <a href="#功能亮點">功能一覽</a> &nbsp;·&nbsp;
+    <a href="#效能實測">效能實測</a> &nbsp;·&nbsp;
     <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases">更新紀錄</a>
   </p>
   <p>
@@ -83,24 +84,26 @@ Mac Explorer 未經 Apple 公證。輸入 `y` 確認後，[安裝指令稿](http
 
 ## 效能實測
 
-<table align="center">
-  <tr>
-    <td align="center" valign="top" width="25%"><strong>11.3&#8239;ms</strong><br><sub>讀取一萬項</sub></td>
-    <td align="center" valign="top" width="25%"><strong>1.49&#8239;s</strong><br><sub>複製 2 萬個檔案</sub></td>
-    <td align="center" valign="top" width="25%"><strong>0.97&#8239;s</strong><br><sub>同卷宗移動 2 萬個檔案</sub></td>
-    <td align="center" valign="top" width="25%"><strong>7.44×</strong><br><sub>23 項測試綜合加速</sub></td>
-  </tr>
-</table>
+### 全選複製 2 萬個檔案，少等約 14 秒
 
-開啟最佳化後，**全選並複製 20,000 個檔案的時間從 15.58 秒縮短至 1.49 秒**。另一項測試將 20,000 個檔案分散在 200 個子資料夾中，複製整個資料夾的時間從 5.51 秒縮短至 1.90 秒。
+全選並複製 2 萬個 4 KiB 的小檔案，耗時從 **15.58 秒縮短至 1.49 秒**。將檔案分散在 200 個子資料夾中，直接複製整個資料夾，耗時從 **5.51 秒縮短至 1.90 秒**。
 
-![兩萬個檔案的操作時間中位數：複製從 15.58 秒降至 1.49 秒，同卷宗移動從 5.42 秒降至 0.97 秒，移到隔離垃圾桶從 6.16 秒降至 0.92 秒，清空從 4.36 秒降至 0.39 秒。](docs/images/perf/file-operations.svg)
+![批次操作耗時比較。開啟最佳化後，全選複製加速 10.49 倍，複製整個資料夾加速 2.90 倍，同卷宗移動加速 5.56 倍，移到及清空測試垃圾桶分別加速 6.73 倍和 11.28 倍。](docs/images/perf/files-zh-TW.svg)
 
-<sub>Apple M6 · 24 GiB · 內建 APFS SSD · 每個檔案 4 KiB · 每項測試取 2–3 次的中位數。B0 關閉全部七項最佳化，C7 全部開啟。測試使用隔離垃圾桶，未涵蓋 Finder 視窗或實體 NAS。</sub>
+### 讀取、排序與搜尋大型資料夾
 
-日常瀏覽也做了獨立測試。讀取含 10,000 個項目的目錄，耗時從 **71.3 ms 降至 11.3 ms**。相較於未修改的 v1.15.0，23 項測試的加速比幾何平均值為 **7.44 倍**。
+讀取含 1 萬個項目的資料夾，耗時從 **71.28 毫秒縮短至 11.28 毫秒**。用萬用字元搜尋 2 萬個檔案，耗時從 **150.51 毫秒縮短至 5.24 毫秒**。與 v1.15.0 原始碼相比，23 項測試的加速比幾何平均值為 **7.44 倍**。
 
-[完整實驗報告與圖表](docs/PERFORMANCE_BENCHMARK.md) &nbsp; · &nbsp; [瀏覽與搜尋基準](native/scripts/perf-bench.py) &nbsp; · &nbsp; [批次檔案操作基準](native/scripts/perf-bench-20k.py)
+![與 v1.15.0 相比，讀取資料夾加速 6.32 倍，依類型排序加速 37.10 倍，萬用字元搜尋加速 28.72 倍，載入縮圖加速 5.19 倍，切換檢視並分組加速 4.40 倍。](docs/images/perf/browsing-zh-TW.svg)
+
+### 記憶體用量峰值
+
+- 核心測試程序從 152.0 MiB 降至 59.1 MiB，**減少約 61%**。
+- 介面測試程序從 355.9 MiB 降至 251.5 MiB，**減少約 29%**。
+
+<sub>合併前基準測試 · Apple M6 · 24 GiB 記憶體 · 內建 APFS SSD。批次操作比較同一份程式碼關閉及開啟最佳化的結果，每項測試 2–3 次，使用隔離垃圾桶。瀏覽與搜尋等測試每項 5–9 次，讀取與搜尋前已預熱快取。耗時取中位數。</sub>
+
+[完整效能報告](docs/PERFORMANCE_BENCHMARK.md) · [批次操作測試腳本](native/scripts/perf-bench-20k.py) · [瀏覽與搜尋測試腳本](native/scripts/perf-bench.py)
 
 ## 常見問題
 

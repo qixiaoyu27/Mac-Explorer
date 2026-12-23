@@ -7,6 +7,7 @@
   <p>
     <a href="#installation"><strong>Quick install</strong></a> &nbsp;·&nbsp;
     <a href="#highlights">Features</a> &nbsp;·&nbsp;
+    <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
     <a href="https://github.com/qixiaoyu27/Mac-Explorer/releases">Release notes</a>
   </p>
   <p>
@@ -83,24 +84,26 @@ Press `Ctrl+L` to paste a Windows share path like `\\server\share`. Cut and past
 
 ## Benchmarks
 
-<table align="center">
-  <tr>
-    <td align="center" valign="top" width="25%"><strong>11.3&#8239;ms</strong><br><sub>Read 10k entries</sub></td>
-    <td align="center" valign="top" width="25%"><strong>1.49&#8239;s</strong><br><sub>Copy 20k files</sub></td>
-    <td align="center" valign="top" width="25%"><strong>0.97&#8239;s</strong><br><sub>Move 20k on one volume</sub></td>
-    <td align="center" valign="top" width="25%"><strong>7.44×</strong><br><sub>Speedup across 23 tests</sub></td>
-  </tr>
-</table>
+### Copying 20,000 selected files saved about 14 seconds
 
-**Copying 20,000 individually selected files took 15.58 s with optimizations off and 1.49 s with them on.** In a separate test, copying a folder containing 20,000 files across 200 subfolders took 5.51 s and 1.90 s, respectively.
+With optimizations enabled, copying 20,000 individually selected 4 KiB files took **1.49 seconds, down from 15.58**. With the same file count spread across 200 subfolders, copying the entire folder took **1.90 seconds, down from 5.51**.
 
-![Median times for 20,000 files: copy fell from 15.58 to 1.49 seconds, same-volume move from 5.42 to 0.97, move to an isolated Trash from 6.16 to 0.92, and empty Trash from 4.36 to 0.39.](docs/images/perf/file-operations.svg)
+![Speedups with optimizations enabled. Copy selection 10.49×, copy folder 2.90×, move on the same volume 5.56×, move to an isolated Trash 6.73× and empty it 11.28×.](docs/images/perf/file-operations.svg)
 
-<sub>Apple M6 · 24 GiB · Internal APFS SSD · 4 KiB per file · Median of 2–3 runs per operation. B0 disables all seven optimizations. C7 enables them all. We used an isolated Trash and did not test the Finder interface or a physical NAS.</sub>
+### Browsing, sorting and searching large folders
 
-In a separate browsing test, reading a directory with 10,000 entries went from **71.3 ms to 11.3 ms**. Across 23 workloads, the geometric mean speedup was **7.44×** over the unmodified v1.15.0 source.
+Reading a directory with 10,000 entries went from **71.28 ms to 11.28 ms**. A wildcard search across 20,000 files went from **150.51 ms to 5.24 ms**. Across 23 tests, the geometric mean speedup was **7.44×** over the v1.15.0 source.
 
-[Full report and charts (Chinese)](docs/PERFORMANCE_BENCHMARK.md) &nbsp; · &nbsp; [Browsing and search benchmarks](native/scripts/perf-bench.py) &nbsp; · &nbsp; [File operation benchmarks](native/scripts/perf-bench-20k.py)
+![Speedups over v1.15.0. Read a directory 6.32×, sort by type 37.10×, wildcard search 28.72×, load thumbnails 5.19× and switch views and group files 4.40×.](docs/images/perf/browsing-en.svg)
+
+### Peak memory use
+
+- The core benchmark process used **61% less** memory at peak, dropping from 152.0 to 59.1 MiB.
+- The UI benchmark process used **29% less**, dropping from 355.9 to 251.5 MiB.
+
+<sub>Pre-merge benchmarks · Apple M6 · 24 GiB RAM · Internal APFS SSD. Batch operations used the same code with optimizations off and on, an isolated Trash and 2–3 runs per test. The browsing suite used 5–9 runs per test, with warm caches for directory reads and searches. Times are medians.</sub>
+
+[Full report in Chinese](docs/PERFORMANCE_BENCHMARK.md) · [Batch operation benchmarks](native/scripts/perf-bench-20k.py) · [Browsing and search benchmarks](native/scripts/perf-bench.py)
 
 ## FAQ
 
