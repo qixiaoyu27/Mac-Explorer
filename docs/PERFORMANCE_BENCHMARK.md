@@ -1,7 +1,7 @@
 # 面向 macOS 原生文件管理器的系统级性能优化与多维消融研究：Mac Explorer (O1–O7) 完整实验论文
 
 > - **项目与基线**：`qixiaoyu27/Mac-Explorer`（Swift 6.4.2 + AppKit 原生应用，基线版本 `v1.15.0`，提交 `cdae4ed`）
-> - **实验分支**：独立实验分支 `性能优化`（主干 `main` 保持零修改，`native/VERSION` 维持 `1.15.0`）
+> - 本文记录了 `性能优化` 分支合并前的测试结果。优化及后续修复已在 [`28d1ec5`](https://github.com/qixiaoyu27/Mac-Explorer/commit/28d1ec51ebb046166e57c2439d74b237f7b40e36) 合入 `main`。
 > - **实验平台**：Apple M6（12 核 ARM64）、24 GiB 统一内存、内置 APFS NVMe SSD、macOS 27.2.1（Build `26B131`）、Release `-O` 优化编译
 > - **配套资源**：6 幅 2× Retina 高清静态图（存放于 [`docs/images/perf/`](images/perf/)，内嵌于本文及根目录 README）
 
@@ -46,7 +46,7 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 | --- | --- |
 | **硬件环境** | Apple M6（12 核 Apple Silicon）、24 GiB 统一内存、内置 APFS NVMe SSD |
 | **操作系统与工具链** | macOS 27.2.1（Build `26B131`）、Apple Swift 6.4.2、全量基准均以 `-O` Release 优化编译 |
-| **工作树隔离** | 所有实验代码均隔离在独立实验分支 `性能优化`（基于 `main@cdae4ed` / `v1.15.0`）；主干 `main` 零修改 |
+| **工作树隔离** | 实验期间使用基于 `v1.15.0`（`cdae4ed`）的独立工作树，未改动当时的 `main` |
 | **后台无窗执行红线** | 全部基准与 UI 验证均在后台/离屏模式运行，严禁弹出、置前或激活任何可见应用窗口，严禁驱动真实前台 Finder GUI 或读写真实系统 `~/.Trash` |
 | **临时夹具清理** | 所有破坏性文件系统与回收站夹具均生成于隔离临时目录，并在测试完成后彻底清理 |
 
@@ -270,6 +270,8 @@ Mac Explorer 致力于在 macOS 上以原生 Swift + AppKit 复刻 Windows 11 �
 ---
 
 ## 8. 有效性威胁、覆盖缺口与合入路线（Threats to Validity & Roadmap）
+
+本节保留实验结束时的风险评估和合入建议。真实 NAS、物理跨盘和系统回收站的验收仍待补充。
 
 ### 8.1 诚实边界与已知风险
 

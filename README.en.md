@@ -83,8 +83,6 @@ Press `Ctrl+L` to paste a Windows share path like `\\server\share`. Cut and past
 
 ## Benchmarks
 
-<p align="center"><sub>Experimental branch · not the stable release</sub></p>
-
 <table align="center">
   <tr>
     <td align="center" valign="top" width="25%"><strong>11.3&#8239;ms</strong><br><sub>Read 10k entries</sub></td>
@@ -94,11 +92,11 @@ Press `Ctrl+L` to paste a Windows share path like `\\server\share`. Cut and past
   </tr>
 </table>
 
-On the experimental branch, **copying 20,000 individually selected files went from 15.58 s to 1.49 s**. Copying an entire folder was a separate test: with 20,000 files spread across 200 subfolders, it went from 5.51 s to 1.90 s.
+**Copying 20,000 individually selected files took 15.58 s with optimizations off and 1.49 s with them on.** In a separate test, copying a folder containing 20,000 files across 200 subfolders took 5.51 s and 1.90 s, respectively.
 
 ![Median times for 20,000 files: copy fell from 15.58 to 1.49 seconds, same-volume move from 5.42 to 0.97, move to an isolated Trash from 6.16 to 0.92, and empty Trash from 4.36 to 0.39.](docs/images/perf/file-operations.svg)
 
-<sub>Apple M6 · 24 GiB · Internal APFS SSD · 4 KiB per file · Median of 2–3 runs per operation. B0 disables the branch's optimizations; C7 enables all seven. Tests used an isolated Trash, not the Finder interface or a physical NAS.</sub>
+<sub>Apple M6 · 24 GiB · Internal APFS SSD · 4 KiB per file · Median of 2–3 runs per operation. B0 disables all seven optimizations. C7 enables them all. We used an isolated Trash and did not test the Finder interface or a physical NAS.</sub>
 
 In a separate browsing test, reading a directory with 10,000 entries went from **71.3 ms to 11.3 ms**. Across 23 workloads, the geometric mean speedup was **7.44×** over the unmodified v1.15.0 source.
 

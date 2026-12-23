@@ -90,7 +90,7 @@ mac_explorer_installer=$(curl -fsSL https://raw.githubusercontent.com/qixiaoyu27
 
 ## 性能实测
 
-在「性能优化」实验分支上，我们用 2 万个小文件测试了复制和移动。上方安装命令下载的是正式版。
+我们用 2 万个小文件测试了复制和同卷移动的耗时。
 
 | 操作 | 关闭优化 | 开启优化 |
 | :--- | ---: | ---: |
