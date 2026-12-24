@@ -2436,10 +2436,11 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       var removed = Set<String>()
       self.runAsyncOperation(selectResults: false, completion: { [weak self] result in
         guard let self else { return }
-        if self.clipboardChange == version, self.filePasteboard.changeCount == version {
+        if self.clipboardChange == version, self.filePasteboard.changeCount == version,
+           self.clipboard.contains(where: { removed.contains($0.path) }) {
           self.clipboard.removeAll { removed.contains($0.path) }
           if self.clipboard.isEmpty { self.isCut = false }
-          if !removed.isEmpty { self.writeClipboard() }
+          self.writeClipboard()
         }
         if request == .selection, let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
           self.recordOperationSelection(Set(sources.filter { !removed.contains($0.path) }.map(\.path)), tab: index)

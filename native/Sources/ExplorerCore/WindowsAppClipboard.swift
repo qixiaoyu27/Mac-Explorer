@@ -38,6 +38,24 @@ public enum WindowsAppClipboard {
     return false
   }
 
+  // Check descendants while the presenter has relinquished the directory.
+  // FileManager enumerates hidden items and packages without following links.
+  private static func deliveredTree(_ root: URL, control: FileTransferControl) -> Bool {
+    var failed = false
+    guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [],
+      errorHandler: { _, _ in failed = true; return false }) else { return false }
+    for case let child as URL in entries {
+      var info = stat()
+      guard !control.isCancelled, lstat(child.path, &info) == 0 else { return false }
+      switch info.st_mode & S_IFMT {
+      case S_IFREG: if info.st_size > 0 && info.st_blocks == 0 { return false }
+      case S_IFDIR: continue
+      default: return false
+      }
+    }
+    return !failed
+  }
+
   // The advertised size can belong to an empty placeholder. Windows App
   // supplies the bytes when its NSFilePresenter relinquishes the item.
   public static func copy(_ sources: [URL], remote: Set<URL>, to target: URL, control: FileTransferControl,
@@ -64,7 +82,9 @@ public enum WindowsAppClipboard {
         if item.st_mode & S_IFMT == S_IFREG {
           guard before.st_size == 0 || item.st_size == before.st_size,
                 item.st_size == 0 || item.st_blocks > 0 else { return }
-        } else if item.st_mode & S_IFMT != S_IFDIR { return }
+        } else {
+          guard item.st_mode & S_IFMT == S_IFDIR, deliveredTree(readable, control: control) else { return }
+        }
         copied = true
         transfer(readable)
       }

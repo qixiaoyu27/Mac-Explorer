@@ -196,13 +196,19 @@ private final class DelayedFileURL: NSObject, NSPasteboardItemDataProvider {
     guard let trashRow = browser.sidebarDocument.subviews.compactMap({ $0 as? ExplorerSidebarRow }).first(where: { $0.accessibilityLabel() == NL("回收站") }) else {
       throw NativeSmoke.Failure(description: "Missing sidebar recycle bin")
     }
-    let trashDrag = TransferUIDrag(view: trashRow, board: board, point: NSPoint(x: 45, y: 18))
+    let dragBoard = NSPasteboard(name: .init(suite + ".drag"))
+    defer { dragBoard.releaseGlobally() }
+    dragBoard.writeObjects([discard as NSURL])
+    board.clearContents(); board.writeObjects([file as NSURL])
+    let externalVersion = board.changeCount
+    let trashDrag = TransferUIDrag(view: trashRow, board: dragBoard, point: NSPoint(x: 45, y: 18))
     try check(trashRow.draggingEntered(trashDrag).isEmpty && !trashRow.fileDropHovered, "Recycle bin rejects copy-only drags")
     trashDrag.draggingSourceOperationMask = .move
     try check(trashRow.draggingUpdated(trashDrag) == .move && trashRow.fileDropHovered, "Recycle bin highlights movable files")
     try check(trashRow.performDragOperation(trashDrag) && !trashRow.fileDropHovered, "Recycle bin accepts the drop and clears highlighting")
     let recycled = trash.appendingPathComponent(discard.lastPathComponent)
     try await until { !browser.busy && !browser.loading && fm.fileExists(atPath: recycled.path) }
+    try check(board.changeCount == externalVersion, "Trashing a different file preserves external clipboard data")
     try check(!fm.fileExists(atPath: discard.path) && fm.fileExists(atPath: file.path), "Drop recycles only the dragged file")
     browser.undoFiles()
     try await until { !browser.busy && !browser.loading && fm.fileExists(atPath: discard.path) }
@@ -356,6 +362,17 @@ private final class DelayedFileURL: NSObject, NSPasteboardItemDataProvider {
     try check(try Data(contentsOf: copied) == remoteBytes && Data(contentsOf: remote) == remoteBytes &&
       Data(contentsOf: pasteTarget.appendingPathComponent(another.lastPathComponent)).isEmpty && fm.fileExists(atPath: another.path),
       "Authorization resumes a multi-file paste as copy even for Move Items Here")
+    let tree = batch.appendingPathComponent("tree", isDirectory: true)
+    let nested = tree.appendingPathComponent("nested/item")
+    try fm.createDirectory(at: nested.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try placeholder(nested)
+    let rejected = WindowsAppClipboard.copy([tree], remote: [tree], to: pasteTarget, control: FileTransferControl())
+    try check(rejected.errors.count == 1 && !fm.fileExists(atPath: pasteTarget.appendingPathComponent("tree").path),
+      "A nested expired promise prevents publishing the folder")
+    try remoteBytes.write(to: nested)
+    let delivered = WindowsAppClipboard.copy([tree], remote: [tree], to: pasteTarget, control: FileTransferControl())
+    try check(try delivered.errors.isEmpty && Data(contentsOf: pasteTarget.appendingPathComponent("tree/nested/item")) == remoteBytes,
+      "Delivered remote folders preserve nested content")
     let expired = batch.appendingPathComponent("expired.zip")
     try placeholder(expired)
     let partial = WindowsAppClipboard.copy([expired, file], remote: [expired], to: pasteTarget, control: FileTransferControl())
