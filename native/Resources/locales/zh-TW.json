@@ -1,4 +1,8 @@
 {
+  "粘贴远程文件需要读取 Windows App 的临时文件夹。请选择当前的“tmp”文件夹。": "貼上遠端檔案需要讀取 Windows App 的暫存資料夾。請選擇目前的「tmp」資料夾。",
+  "请在“隐私与安全 → 文件与文件夹 → Mac Explorer”中允许访问 Windows App。": "請在「隱私權與安全性 → 檔案與檔案夾 → Mac Explorer」中允許取用 Windows App。",
+  "远程文件已变化，请在 Windows 中重新复制。": "遠端檔案已變更，請在 Windows 中重新複製。",
+  "请选择 Windows App 的 Data/tmp 文件夹。": "請選擇 Windows App 的 Data/tmp 資料夾。",
   "工具栏": "工具列",
   "快捷键": "快捷鍵",
   "系统与网络": "系統與網路",
