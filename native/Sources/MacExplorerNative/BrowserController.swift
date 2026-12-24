@@ -111,6 +111,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private var redoChanges: [[FileActionChange]] = []
   private(set) var busy = false
   var filePasteboard = NSPasteboard.general
+  var windowsAppPaste = WindowsAppPaste()
   private var renamingEntry: FileEntry?
   private weak var renameField: NSTextField?
   private var pendingRename: String?
@@ -317,7 +318,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     groupingTimer?.tolerance = 10
     focusObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
       guard let self, note.object as? NSWindow === self.view.window else { return }
-      self.refreshVisibleIcons()
+      self.refreshVisibleIcons(); self.updateStatus()
       if !self.automaticRefreshBlocked { self.refreshVCS(force: true) }
     }
     paletteObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.view.needsLayout = true }
@@ -1352,7 +1353,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     let count = selectedEntryCount, total = selectedBytes
     status.stringValue = loading ? NL("正在读取…") : NL("{0} 个项目", entries.count) + ((count == 0) ? "" : NL("     已选择 {0} 个项目", count)) + (total > 0 ? "     \(ExplorerFormat.size(total))" : "") + (message.isEmpty ? (showHidden ? NL("     显示隐藏的项目") : "") : "     \(message)")
     commands["cut"]?.isEnabled = count > 0 && !busy && !viewingTrash; commands["copy"]?.isEnabled = count > 0 && !busy
-    commands["paste"]?.isEnabled = (!clipboard.isEmpty || filePasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])) && !busy && writable
+    commands["paste"]?.isEnabled = canPasteFiles && !busy && writable
     let network = networkDeletionHint
     commands["rename"]?.isEnabled = count == 1 && !busy && !viewingTrash; commands["trash"]?.isEnabled = count > 0 && !busy && !viewingTrash && !network
     commands["trash"]?.toolTip = network ? NL("暂不支持删除网络项目。") : NL("删除") + " " + shortcutHint("trash")
@@ -2003,7 +2004,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func fileContextItems() -> [ExplorerMenuItem] {
     let chosen = selectedEntries(), first = selectedEntries().first
-    let canPaste = !busy && writable && (!clipboard.isEmpty || filePasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]))
+    let canPaste = !busy && writable && canPasteFiles
     let refresh = ExplorerMenuItem(title: NL("刷新"), icon: "refresh", shortcut: shortcutHint("refresh"), action: { [weak self] in self?.executeAction("refresh") })
     let hidden = ExplorerMenuItem(title: NL("隐藏的项目"), checked: showHidden,
                                   selectionPlacement: viewingTrash ? .separateColumn : .iconColumn,
@@ -2330,14 +2331,23 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     if control === renameField && commandSelector == #selector(NSResponder.cancelOperation(_:)) { cancelInlineRename(); render(); view.window?.makeFirstResponder(mode == .details ? table : collection); return true }
     return false
   }
-  private func readClipboard() {
-    guard filePasteboard.changeCount != clipboardChange else { return }
+  private var canPasteFiles: Bool {
+    filePasteboard.availableType(from: [.fileURL]) != nil ||
+      filePasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+  }
+  private func readClipboard(forPaste: Bool = false) {
+    let version = filePasteboard.changeCount
+    guard forPaste || version != clipboardChange else { return }
+    clipboard = []; isCut = false; clipboardChange = version
+    // Rendering needs only our cut marker. Asking for external file URLs can
+    // start an RDP download or cache a temporary file before the user pastes.
+    let marked = filePasteboard.availableType(from: [Self.filesType]) != nil
+    guard forPaste || marked else { return }
     clipboard = (filePasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-    isCut = false
-    if let data = filePasteboard.data(forType: Self.filesType), data.count <= 4 * 1024 * 1024,
+    if marked, let data = filePasteboard.data(forType: Self.filesType), data.count <= 4 * 1024 * 1024,
        let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let paths = payload["paths"] as? [String], paths == clipboard.map(\.path), payload["cut"] as? Bool == true { isCut = true }
-    clipboardChange = filePasteboard.changeCount
+    if version != filePasteboard.changeCount { clipboard = []; isCut = false; clipboardChange = -1 }
   }
   private func writeClipboard() {
     filePasteboard.clearContents()
@@ -2351,10 +2361,38 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     let sources = selectedEntries().map(\.url); guard !sources.isEmpty, !cut || !viewingTrash else { return }
     clipboard = sources; isCut = cut; writeClipboard(); render()
   }
-  private func pasteFiles() {
-    guard !busy, writable else { return }; readClipboard()
-    let sources = clipboard, target = directory, move = isCut, version = clipboardChange
+  private func pasteFiles(moveHere: Bool = false) {
+    guard !busy, writable else { return }; readClipboard(forPaste: true)
+    let sources = clipboard, target = directory, version = clipboardChange
     guard !sources.isEmpty else { return }
+    // The RDP client owns its temporary files, even for “Move Items Here”.
+    let remote = sources.filter(windowsAppPaste.matches)
+    if !remote.isEmpty {
+      guard let window = view.window else { return }
+      let origin = tabs[activeTab].id
+      busy = true; operationError = nil; lastError = nil; needsFullDiskAccess = false; updateStatus()
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        defer { self.updateStatus() }
+        do {
+          let access = try await self.windowsAppPaste.access(to: remote, in: window, defaults: self.defaults)
+          self.busy = false
+          guard !self.stopped, self.tabs[self.activeTab].id == origin, self.directory == target, self.writable,
+                self.filePasteboard.changeCount == version else { return }
+          let trash = self.testTrashDirectory, store = self.trashStore
+          self.runTransferOperation(completion: { _ in withExtendedLifetime(access) {} }) { control in
+            WindowsAppClipboard.copy(sources, remote: Set(remote), to: target, control: control, testTrash: trash, trashStore: store)
+          }
+        } catch {
+          self.busy = false
+          if !(error is CancellationError) { self.operationError = error.localizedDescription }
+          self.render()
+        }
+      }
+      return
+    }
+    if moveHere { isCut = true }
+    let move = isCut
     runFileTransfer(sources, to: target, move: move, completion: { [weak self] result in
       guard let self, move, self.clipboardChange == version else { return }
       let moved = Set((result.consumedMoveSources + result.succeeded.filter { sources.contains($0) }).map(\.path))
@@ -2398,10 +2436,11 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       var removed = Set<String>()
       self.runAsyncOperation(selectResults: false, completion: { [weak self] result in
         guard let self else { return }
-        if self.clipboardChange == version, self.filePasteboard.changeCount == version {
+        if self.clipboardChange == version, self.filePasteboard.changeCount == version,
+           self.clipboard.contains(where: { removed.contains($0.path) }) {
           self.clipboard.removeAll { removed.contains($0.path) }
           if self.clipboard.isEmpty { self.isCut = false }
-          if !removed.isEmpty { self.writeClipboard() }
+          self.writeClipboard()
         }
         if request == .selection, let index = self.tabs.firstIndex(where: { $0.id == origin }), self.tabs[index].directory == originDirectory {
           self.recordOperationSelection(Set(sources.filter { !removed.contains($0.path) }.map(\.path)), tab: index)
@@ -2694,8 +2733,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     case "paste": pasteFiles()
     case "undo": undoFiles()
     case "redo": redoFiles()
-    case "move-here":
-      clipboard = (filePasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []; clipboardChange = filePasteboard.changeCount; isCut = true; pasteFiles()
+    case "move-here": pasteFiles(moveHere: true)
     case "duplicate": guard writable else { return }; let sources = selectedEntries().map(\.url), target = directory; runFileTransfer(sources, to: target, move: false)
     case "select-all": selectAllFiles()
     case "new-folder": createEntry(directory: true)

@@ -1,4 +1,8 @@
 {
+  "粘贴远程文件需要读取 Windows App 的临时文件夹。请选择当前的“tmp”文件夹。": "To paste remote files, allow access to Windows App’s temporary folder. Select the current “tmp” folder.",
+  "请在“隐私与安全 → 文件与文件夹 → Mac Explorer”中允许访问 Windows App。": "Allow access to Windows App in Privacy & Security → Files & Folders → Mac Explorer.",
+  "远程文件已变化，请在 Windows 中重新复制。": "The remote files changed. Copy them again in Windows.",
+  "请选择 Windows App 的 Data/tmp 文件夹。": "Select Windows App’s Data/tmp folder.",
   "工具栏": "Toolbar",
   "快捷键": "Shortcuts",
   "系统与网络": "System & Network",
