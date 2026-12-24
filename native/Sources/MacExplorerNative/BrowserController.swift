@@ -304,6 +304,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     rebuildTabs(); rebuildSidebar(); layoutChrome(); updateMode(persist: false)
     inputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .flagsChanged, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]) { [weak self] event in
       guard let self else { return event }
+      if event.type == .leftMouseDown || event.type == .rightMouseDown { self.typedPrefix = "" }
       if self.handleFileInput(self.selectionManager.HandleInputEvent(event)) { return nil }
       if event.type == .keyDown || event.type == .scrollWheel { return self.handleKey(event) }
       return event
@@ -1112,6 +1113,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     operationError = nil; needsFullDiskAccess = false; search.stringValue = ""; searchActive = false; virtualLocation = ""; restoreView(target, touch: true); reload()
   }
   @objc func reload() {
+    typedPrefix = ""
     guard !stopped else { return }
     if pendingLocationState == nil {
       rememberLocationState()
@@ -2688,7 +2690,52 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     }, browser: self, initialTab: initialTab)
   }
   private func setAppearance(_ mode: String) { defaults.set(mode, forKey: "theme"); NSApp.appearance = mode == "system" ? nil : NSAppearance(named: mode == "dark" ? .darkAqua : .aqua); view.needsDisplay = true; table.reloadData(); collection.reloadData() }
-  private func handleKey(_ event: NSEvent) -> NSEvent? {
+  private var typedPrefix = ""
+  private var lastTypedAt: TimeInterval = 0
+
+  private func selectByTyping(_ event: NSEvent) -> Bool {
+    guard let window = view.window, window.firstResponder === table || window.firstResponder === collection,
+          NativeSelection.canHandle(view), !loading, !displayRows.isEmpty,
+          event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
+      typedPrefix = ""
+      return false
+    }
+    if event.timestamp - lastTypedAt > 1 || event.timestamp < lastTypedAt { typedPrefix = "" }
+    let cycling = event.keyCode == 48
+    var start = 0
+    if cycling {
+      guard !typedPrefix.isEmpty, !event.modifierFlags.contains(.shift),
+            let current = selectionManager.focusedRow(fallback: nil) else {
+        typedPrefix = ""
+        return false
+      }
+      start = current + 1
+    } else {
+      guard let text = event.characters, text.count == 1, let character = text.first,
+            character.isLetter || character.isNumber else {
+        typedPrefix = ""
+        return false
+      }
+      typedPrefix += text
+    }
+    lastTypedAt = event.timestamp
+    for offset in displayRows.indices {
+      let row = (start + offset) % displayRows.count
+      guard let index = entryIndex(at: row),
+            displayName(entries[index]).range(of: typedPrefix, options: [.anchored, .caseInsensitive]) != nil else { continue }
+      selectionManager.UserMovedFocusWithKeyboard(to: row, modifiers: [])
+      if mode == .details { table.scrollRowToVisible(row) }
+      else {
+        collection.scrollToItems(at: [IndexPath(item: row, section: 0)],
+                                 scrollPosition: .nearestHorizontalEdge.union(.nearestVerticalEdge))
+      }
+      return true
+    }
+    typedPrefix = ""
+    return !cycling
+  }
+
+  func handleKey(_ event: NSEvent) -> NSEvent? {
     guard event.window === view.window else { return event }
     if event.type == .scrollWheel {
       guard !automaticRefreshBlocked, !(view.window?.firstResponder is NSTextView) else { return event }
@@ -2708,14 +2755,15 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       "Command+Alt+S": { [weak self] in guard let self else { return }; self.navigationPane.toggle(); self.defaults.set(self.navigationPane, forKey: "navigationPane"); self.view.needsLayout = true },
     ]
     let key = ExplorerShortcuts.key(event)
-    if let action = fixed[key] { action(); return nil }
+    if let action = fixed[key] { typedPrefix = ""; action(); return nil }
     let editing = view.window?.firstResponder is NSTextView
     guard let action = ExplorerShortcuts.match(event, overrides: shortcutOverrides) else {
       if key == "F4" { addressBar.ShowAddressHistory(); return nil }
       if key == "Shift+F10", showKeyboardContext() { return nil }
       if !editing, ExplorerShortcuts.actions.contains(where: { shortcutOverrides[$0.id] != nil && $0.defaults.contains(key) }) { return nil }
-      return event
+      return selectByTyping(event) ? nil : event
     }
+    typedPrefix = ""
     if !directory.isFileURL && ["rename", "open", "select-all"].contains(action) { return event }
     let global = ["address", "search", "new-tab", "close-tab", "next-tab", "previous-tab", "last-tab"]
     if editing && !global.contains(action) && !action.hasPrefix("tab-") { return event }

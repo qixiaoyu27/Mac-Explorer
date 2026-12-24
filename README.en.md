@@ -74,6 +74,8 @@ Mac Explorer is not notarized by Apple. After you confirm with `y`, the [install
 
 Press `Ctrl+L` to paste a Windows share path like `\\server\share`. Cut and paste across tabs and press Space for Quick Look. Each folder remembers its layout, sort order and column widths.
 
+In the file list, type `D` to select the first file or folder starting with D. Keep typing to narrow the match, or press `Tab` to cycle through matches. Pause for more than a second to start over.
+
 | Action | Windows | Mac |
 | :--- | :--- | :--- |
 | Cut and paste | `Ctrl+X`, `Ctrl+V` | `⌘X`, `⌘V` |

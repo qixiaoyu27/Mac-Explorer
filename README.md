@@ -54,6 +54,8 @@ mac_explorer_installer=$(curl -fsSL https://raw.githubusercontent.com/qixiaoyu27
 
 按 `Ctrl+L` 粘贴路径，按空格预览文件，用 `Ctrl+X` 和 `Ctrl+V` 在标签页之间移动文件。地址栏也认得 Windows 共享路径，收到 `\\server\share` 这样的地址，直接粘贴就能访问。
 
+在文件列表中输入 `D` 可选中第一个以 D 开头的文件或文件夹，继续输入可缩小匹配范围。按 `Tab` 循环选择匹配项，停顿超过 1 秒后重新开始。
+
 <table>
   <tr>
     <td width="50%" valign="top">

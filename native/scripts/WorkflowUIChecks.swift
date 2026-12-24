@@ -151,8 +151,29 @@ enum NativeWorkflowChecks {
     }
     try check(browser.groupMode == .none && browser.displayRows.count == browser.entries.count, "Grouping starts disabled")
     try check(browser.viewMenu().contains { $0.title == NL("分组依据") } && !browser.sortMenu().contains { $0.title == NL("分组依据") }, "Grouping is offered in View")
+    func typeKey(_ text: String, _ code: UInt16, _ time: TimeInterval, flags: NSEvent.ModifierFlags = []) -> Bool {
+      let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
+        windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+        isARepeat: false, keyCode: code)!
+      return browser.handleKey(event) == nil
+    }
     for layout in [ExplorerLayoutMode.details, .icons, .list, .tiles, .content] {
       browser.setView(layout, size: 64); browser.setGrouping(.kind); window.contentView?.layoutSubtreeIfNeeded()
+      let pane: NSView = layout == .details ? browser.table : browser.collection
+      window.makeFirstResponder(pane)
+      let names = browser.displayRows.compactMap { $0.entry.map { browser.entries[$0].name } }
+      func selectedName() -> String? { browser.selectedEntries().first?.name }
+      try check(typeKey("F", 3, 10, flags: .shift) && selectedName() == names[0] && browser.selectedEntries().count == 1,
+                "\(layout): typing selects the first visible match")
+      try check(typeKey("\t", 48, 10.2) && selectedName() == names[1], "\(layout): Tab cycles through matches")
+      try check(typeKey("o", 31, 10.4) && selectedName() == "Folder", "\(layout): a longer prefix narrows selection")
+      try check(typeKey("\t", 48, 10.6) && selectedName() == "Folder", "\(layout): Tab wraps within the prefix")
+      try check(!typeKey("\t", 48, 12) && typeKey("f", 3, 12.1) && selectedName() == names[0],
+                "\(layout): timeout restores Tab and starts a new prefix")
+      try check(typeKey("z", 6, 12.2) && selectedName() == names[0] && !typeKey("\t", 48, 12.3),
+                "\(layout): a miss preserves selection and releases Tab")
+      window.makeFirstResponder(nil)
+      try check(!typeKey("o", 31, 12.4), "\(layout): typing outside the file pane is ignored")
       try check(browser.displayRows.compactMap(\.entry).count == 91, "\(layout): grouping retains every file")
       for row in browser.displayRows.indices {
         if let index = browser.entryIndex(at: row) {
@@ -171,6 +192,10 @@ enum NativeWorkflowChecks {
       let visibleSelectionCount = layout == .details ? browser.table.selectedRowIndexes.count : browser.collection.selectionIndexPaths.count
       try check(browser.selectedPaths == groupPaths && visibleSelectionCount == 0 &&
                 browser.displayRows.compactMap(\.entry).count == 91 - group.entries.count, "\(layout): collapse preserves selection and removes hidden rows from the view")
+      window.makeFirstResponder(pane)
+      let visibleNames = browser.displayRows.compactMap { $0.entry.map { browser.entries[$0].name } }
+      try check(typeKey("f", 3, 14) && selectedName() == visibleNames.first && browser.selectedPaths.isDisjoint(with: groupPaths),
+                "\(layout): typing skips collapsed matches and group headers")
       browser.selectAllFiles()
       try check(browser.selectedEntries().count == 91, "\(layout): Select All includes collapsed items")
       browser.toggleGroup(at: row)
