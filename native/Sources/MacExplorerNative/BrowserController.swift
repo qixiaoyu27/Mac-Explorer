@@ -83,7 +83,6 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private var loadTask: Task<DirectorySnapshot, Error>?
   private var queryTask: Task<[FileEntry], Never>?
   private var searchTask: Task<FileSearchResult, Error>?
-  private var searchDebounceTask: Task<Void, Never>?
   private var syncingSortDescriptors = false
   private var syncingSelection = false
   let selectionManager = SelectionManager()
@@ -1806,14 +1805,11 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   func controlTextDidChange(_ obj: Notification) {
     guard (obj.object as? NSTextField) === search else { return }
     searchBox.update()
-    searchDebounceTask?.cancel()
-    searchDebounceTask = nil
     if !directory.isFileURL {
       specialView.filter(search.stringValue)
       return
     }
-    let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    if query.isEmpty {
+    if search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       if searchActive {
         searchActive = false
         message = ""
@@ -1821,12 +1817,6 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       } else {
         recompute()
       }
-      return
-    }
-    searchDebounceTask = Task { @MainActor [weak self] in
-      do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-      guard let self, self.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
-      self.performSearch()
     }
   }
 
@@ -1915,8 +1905,6 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { previewURLs[index] }
 
   private func performSearch() {
-    searchDebounceTask?.cancel()
-    searchDebounceTask = nil
     if !directory.isFileURL { specialView.filter(search.stringValue); return }
     let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !query.isEmpty || !searchFilters.isDefault else { searchActive = false; reload(); return }
@@ -2982,7 +2970,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     needsFullDiskAccess = failure.offersPrivacySettings
     return failure.message
   }
-  deinit { searchDebounceTask?.cancel(); paneReadTask?.cancel(); vcsTask?.cancel(); reconnectTask?.cancel(); groupingTimer?.invalidate(); vcsTimer?.invalidate(); if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }; preferencesWork?.cancel(); if let preferencesObserver { NotificationCenter.default.removeObserver(preferencesObserver) }; loadTask?.cancel(); queryTask?.cancel(); searchTask?.cancel(); automaticRead?.cancel(); refreshWork?.cancel(); if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }; if let paletteObserver { NotificationCenter.default.removeObserver(paletteObserver) }; if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) } }
+  deinit { paneReadTask?.cancel(); vcsTask?.cancel(); reconnectTask?.cancel(); groupingTimer?.invalidate(); vcsTimer?.invalidate(); if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }; preferencesWork?.cancel(); if let preferencesObserver { NotificationCenter.default.removeObserver(preferencesObserver) }; loadTask?.cancel(); queryTask?.cancel(); searchTask?.cancel(); automaticRead?.cancel(); refreshWork?.cancel(); if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }; if let paletteObserver { NotificationCenter.default.removeObserver(paletteObserver) }; if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) } }
 }
 
 
