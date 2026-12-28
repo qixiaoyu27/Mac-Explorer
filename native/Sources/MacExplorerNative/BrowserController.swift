@@ -1271,6 +1271,10 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
         self.entries = result.map { entry in var value = entry; value.vcsMark = self.vcsStatus?.statesByPath[entry.id]?.mark; return value }
       }
       self.loading = false; self.displayedMilliseconds = Date().timeIntervalSince(self.startedAt) * 1000; self.render(); self.restoreLocationState()
+      if let prefix = self.pendingTypedSelection {
+        self.pendingTypedSelection = nil
+        if !self.selectTypedPrefix(prefix) { self.typedPrefix = "" }
+      }
     }
   }
   private func updateLoadingPlaceholder(needed: Bool) {
@@ -2721,7 +2725,29 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   }
   private func setAppearance(_ mode: String) { defaults.set(mode, forKey: "theme"); NSApp.appearance = mode == "system" ? nil : NSAppearance(named: mode == "dark" ? .darkAqua : .aqua); view.needsDisplay = true; table.reloadData(); collection.reloadData() }
   private var typedPrefix = ""
+  private var pendingTypedSelection: String?
   private var lastTypedAt: TimeInterval = 0
+
+  private func selectTypedPrefix(_ prefix: String, start: Int = 0) -> Bool {
+    guard !displayRows.isEmpty else { return false }
+    for offset in displayRows.indices {
+      let row = (start + offset) % displayRows.count
+      guard let index = entryIndex(at: row),
+            displayName(entries[index]).range(of: prefix, options: [.anchored, .caseInsensitive]) != nil else { continue }
+      selectionManager.UserMovedFocusWithKeyboard(to: row, modifiers: [])
+      if mode == .details { table.scrollRowToVisible(row) }
+      else {
+        collection.scrollToItems(at: [IndexPath(item: row, section: 0)],
+                                 scrollPosition: .nearestHorizontalEdge.union(.nearestVerticalEdge))
+      }
+      let pane: NSView = mode == .details ? table : collection
+      pane.layoutSubtreeIfNeeded()
+      displayFileFocus(at: row, focused: true)
+      pane.needsDisplay = true
+      return true
+    }
+    return false
+  }
 
   private func selectByTyping(_ event: NSEvent) -> Bool {
     guard let window = view.window,
@@ -2750,24 +2776,16 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       typedPrefix += text
     }
     lastTypedAt = event.timestamp
-    for offset in displayRows.indices {
-      let row = (start + offset) % displayRows.count
-      guard let index = entryIndex(at: row),
-            displayName(entries[index]).range(of: typedPrefix, options: [.anchored, .caseInsensitive]) != nil else { continue }
-      let pane: NSView = mode == .details ? table : collection
-      if window.firstResponder !== pane { window.makeFirstResponder(pane) }
-      ExplorerFocus.keyboardVisible = true
-      selectionManager.UserMovedFocusWithKeyboard(to: row, modifiers: [])
-      if mode == .details { table.scrollRowToVisible(row) }
-      else {
-        collection.scrollToItems(at: [IndexPath(item: row, section: 0)],
-                                 scrollPosition: .nearestHorizontalEdge.union(.nearestVerticalEdge))
-      }
-      pane.layoutSubtreeIfNeeded()
-      displayFileFocus(at: row, focused: true)
-      pane.needsDisplay = true
+    if !cycling, typedPrefix == ".", !showHidden,
+       snapshot?.entries.contains(where: { $0.isHidden && displayName($0).hasPrefix(typedPrefix) }) == true {
+      showHidden = true
+      defaults.set(true, forKey: "showHidden")
+      addressBar.showHidden = true
+      pendingTypedSelection = typedPrefix
+      recompute()
       return true
     }
+    if selectTypedPrefix(typedPrefix, start: start) { return true }
     typedPrefix = ""
     return !cycling
   }

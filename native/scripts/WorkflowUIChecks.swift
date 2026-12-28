@@ -158,9 +158,11 @@ enum NativeWorkflowChecks {
       return browser.handleKey(event) == nil
     }
     try Data("hidden".utf8).write(to: root.appendingPathComponent(".hidden-item"))
-    browser.showHidden = true; browser.reload(); try await until { !browser.loading }
+    browser.showHidden = false; browser.reload(); try await until { !browser.loading }
     browser.setView(.details); window.contentView?.layoutSubtreeIfNeeded(); window.makeFirstResponder(browser.content)
-    try check(typeKey(".", 47, 16) && browser.selectedEntries().first?.name == ".hidden-item", "A period matches hidden items")
+    try check(typeKey(".", 47, 16), "A period starts hidden-item selection")
+    try await until { browser.showHidden && browser.selectedEntries().first?.name == ".hidden-item" }
+    try check(browser.showHidden && browser.selectedEntries().first?.name == ".hidden-item", "A period reveals and selects hidden items")
     browser.selectedPaths = []; browser.showHidden = false; browser.reload(); try await until { !browser.loading }
     for layout in [ExplorerLayoutMode.details, .icons, .list, .tiles, .content] {
       browser.setView(layout, size: 64); browser.setGrouping(.kind); window.contentView?.layoutSubtreeIfNeeded()
