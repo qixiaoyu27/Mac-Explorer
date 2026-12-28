@@ -441,6 +441,8 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
     itemActionsManager.draggedURLs = { [weak self] in self?.selectedEntries().map(\.url) ?? [] }
     itemActionsManager.finishedDragging = { [weak self] in self?.finishedDragging($0) }
     table.selectionManager = selectionManager; collection.selectionManager = selectionManager
+    table.typeAheadKey = { [weak self] event in self?.handleKey(event) == nil }
+    collection.typeAheadKey = { [weak self] event in self?.handleKey(event) == nil }
     table.showFileContextMenu = { [weak self] event in
       guard let self else { return }
       self.handleFileInput(self.selectionManager.HandleContextMenu(event))

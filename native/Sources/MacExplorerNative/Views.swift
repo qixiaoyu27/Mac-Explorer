@@ -766,6 +766,7 @@ final class FileTableView: NSTableView, FilePaneDocument {
   }
   var previewSelection: (() -> Void)?; var renameSelection: (() -> Void)?; var trashSelection: (() -> Void)?
   var showFileContextMenu: ((NSEvent) -> Void)?
+  var typeAheadKey: ((NSEvent) -> Bool)?
   weak var selectionManager: SelectionManager?
   private func hitsFileContent(at point: NSPoint, row: Int) -> Bool {
     let column = column(at: point)
@@ -804,6 +805,7 @@ final class FileTableView: NSTableView, FilePaneDocument {
     return nil
   }
   override func keyDown(with event: NSEvent) {
+    if event.keyCode == 48, typeAheadKey?(event) == true { return }
     guard NativeSelection.canHandle(self), let selectionManager else { super.keyDown(with: event); return }
     if event.keyCode == 53 {
       selectionManager.SelectionChange(.clear)
@@ -845,6 +847,7 @@ final class FileCollectionView: NSCollectionView, FilePaneDocument {
   var listCheckboxesEnabled: () -> Bool = { false }
   var previewSelection: (() -> Void)?; var renameSelection: (() -> Void)?; var trashSelection: (() -> Void)?
   var showFileContextMenu: ((NSEvent) -> Void)?
+  var typeAheadKey: ((NSEvent) -> Bool)?
   weak var selectionManager: SelectionManager?
   func refreshExpandedNames() { for item in visibleItems() { item.view.needsLayout = true } }
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -853,6 +856,7 @@ final class FileCollectionView: NSCollectionView, FilePaneDocument {
   }
 
   override func keyDown(with event: NSEvent) {
+    if event.keyCode == 48, typeAheadKey?(event) == true { return }
     guard NativeSelection.canHandle(self), let selectionManager else { super.keyDown(with: event); return }
     if event.keyCode == 53 {
       selectionManager.SelectionChange(.clear)
