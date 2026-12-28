@@ -2694,7 +2694,8 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
   private var lastTypedAt: TimeInterval = 0
 
   private func selectByTyping(_ event: NSEvent) -> Bool {
-    guard let window = view.window, window.firstResponder === table || window.firstResponder === collection,
+    guard let window = view.window,
+          window.firstResponder === content || window.firstResponder === table || window.firstResponder === collection,
           NativeSelection.canHandle(view), !loading, !displayRows.isEmpty,
           event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
       typedPrefix = ""
@@ -2712,7 +2713,7 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       start = current + 1
     } else {
       guard let text = event.characters, text.count == 1, let character = text.first,
-            character.isLetter || character.isNumber else {
+            character.isLetter || character.isNumber || character == "." else {
         typedPrefix = ""
         return false
       }
@@ -2723,12 +2724,18 @@ final class BrowserController: NSViewController, NSMenuItemValidation, NSTableVi
       let row = (start + offset) % displayRows.count
       guard let index = entryIndex(at: row),
             displayName(entries[index]).range(of: typedPrefix, options: [.anchored, .caseInsensitive]) != nil else { continue }
+      let pane: NSView = mode == .details ? table : collection
+      if window.firstResponder !== pane { window.makeFirstResponder(pane) }
+      ExplorerFocus.keyboardVisible = true
       selectionManager.UserMovedFocusWithKeyboard(to: row, modifiers: [])
       if mode == .details { table.scrollRowToVisible(row) }
       else {
         collection.scrollToItems(at: [IndexPath(item: row, section: 0)],
                                  scrollPosition: .nearestHorizontalEdge.union(.nearestVerticalEdge))
       }
+      pane.layoutSubtreeIfNeeded()
+      displayFileFocus(at: row, focused: true)
+      pane.needsDisplay = true
       return true
     }
     typedPrefix = ""

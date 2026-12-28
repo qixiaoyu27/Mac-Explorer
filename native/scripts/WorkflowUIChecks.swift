@@ -157,10 +157,15 @@ enum NativeWorkflowChecks {
         isARepeat: false, keyCode: code)!
       return browser.handleKey(event) == nil
     }
+    try Data("hidden".utf8).write(to: root.appendingPathComponent(".hidden-item"))
+    browser.showHidden = true; browser.reload(); try await until { !browser.loading }
+    browser.setView(.details); window.contentView?.layoutSubtreeIfNeeded(); window.makeFirstResponder(browser.content)
+    try check(typeKey(".", 47, 16) && browser.selectedEntries().first?.name == ".hidden-item", "A period matches hidden items")
+    browser.selectedPaths = []; browser.showHidden = false; browser.reload(); try await until { !browser.loading }
     for layout in [ExplorerLayoutMode.details, .icons, .list, .tiles, .content] {
       browser.setView(layout, size: 64); browser.setGrouping(.kind); window.contentView?.layoutSubtreeIfNeeded()
       let pane: NSView = layout == .details ? browser.table : browser.collection
-      window.makeFirstResponder(pane)
+      window.makeFirstResponder(browser.content)
       let names = browser.displayRows.compactMap { $0.entry.map { browser.entries[$0].name } }
       func selectedName() -> String? { browser.selectedEntries().first?.name }
       try check(typeKey("F", 3, 10, flags: .shift) && selectedName() == names[0] && browser.selectedEntries().count == 1,
@@ -200,6 +205,7 @@ enum NativeWorkflowChecks {
       try check(browser.selectedEntries().count == 91, "\(layout): Select All includes collapsed items")
       browser.toggleGroup(at: row)
     }
+    ExplorerFocus.keyboardVisible = false
     browser.checkboxes = true; browser.setView(.details); browser.setGrouping(.none); window.contentView?.layoutSubtreeIfNeeded()
     let nameColumn = browser.table.column(withIdentifier: .init("name"))
     func nameCell(_ row: Int) -> NameCell { browser.table.view(atColumn: nameColumn, row: row, makeIfNecessary: true) as! NameCell }
