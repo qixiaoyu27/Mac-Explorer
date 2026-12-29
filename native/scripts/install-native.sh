@@ -48,7 +48,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-fetch() { curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 900 --max-filesize 2147483648 --proto '=https' --proto-redir '=https' --tlsv1.2 "$1" -o "$2"; }
+fetch() {
+  if ! curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 900 \
+    --max-filesize 2147483648 --proto '=https' --proto-redir '=https' --tlsv1.2 "$1" -o "$2" || [[ ! -s "$2" ]]; then
+    fail "无法下载原生版文件 ${1##*/}，请稍后重试。原安装未作修改。"
+  fi
+}
 if [[ -n "$prepared" ]]; then
   [[ "$prepared" == /* && -d "$prepared" && ! -L "$prepared" ]] || fail '无效的原生更新目录。'
   cp "$prepared/SHA256SUMS-native.txt" "$work/checksums"

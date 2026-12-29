@@ -5,11 +5,11 @@ description: 打包、安装、推送或发布 qixiaoyu27/Mac-Explorer 的 macOS
 
 # Mac Explorer 发布
 
-仅处理 `qixiaoyu27/Mac-Explorer`。在仓库根目录执行命令；本机通常位于 `/Users/qi/workplace/Mac Explorer`，以当前工作区和 Git remote 为准。先读仓库 `AGENTS.md`。沿用当前会话对版本、安装、推送和发布的授权；调用此技能本身不授权额外的外部操作。
+仅处理 `qixiaoyu27/Mac-Explorer`。在当前工作区的仓库根目录执行命令，核对 Git remote。先读仓库 `AGENTS.md`。沿用当前会话对版本、安装、推送和发布的授权；调用此技能本身不授权额外的外部操作。
 
 ## 确定发布范围
 
-- 查看 `git status --short`、当前分支、remote、`package.json`、`scripts/release.mjs` 和 `scripts/install.sh`。正式发布前 fetch，核对上次正式 Release、对应 tag、本次提交及已合并 PR。
+- 查看 `git status -sb`、`git worktree list`、remote、`native/VERSION`、`native/scripts/package-release.py` 和 `native/scripts/install-native.sh`。正式发布前 fetch，核对上次正式 Release、对应 tag、本次提交及已合并 PR。
 - 保留无关的脏文件，只提交本次任务文件，禁止 `git add .`。远端有新增提交时先整合，重新判断其对产物的影响；不要直接发布过期构建。
 - 从 1.0.0 起遵循仓库 `README.md` 的「版本策略」：兼容修复升 PATCH，兼容新增功能升 MINOR，不兼容变更升 MAJOR，升级时将较低位归零。按上次正式发布以来的累计变更决定版本，不按本地构建次数递增；内部重构或 IPC 调整本身不构成主版本升级。使用用户指定的版本；若与兼容性规则冲突，先说明冲突。
 - 先确认同名 tag / Release 不存在；若已经存在，检查是否为本次未完成流程，按其现状恢复，不能覆盖已发布版本、tag 或附件，修正须发布新版本。
@@ -17,21 +17,23 @@ description: 打包、安装、推送或发布 qixiaoyu27/Mac-Explorer 的 macOS
 
 ## 版本与产物
 
-同步修改 `package.json.version`、`package-lock.json.version` 和 `package-lock.json.packages[''].version`，保留原文件格式。版本示例均以变量代替，不能沿用历史版本号。
+`main` 发布原生版，只修改 `native/VERSION`。不要用 Electron 的 `package.json`、`npm run package:release` 或 `scripts/release.mjs`；这些产物不能用于原生安装和更新。构建和检查均在后台运行，不启动应用。仅在获得打包授权后执行：
 
 ```sh
-release_version=$(node -p 'require("./package.json").version')
+release_version=$(cat native/VERSION)
 release_tag="v$release_version"
-release_dir="$PWD/release/adhoc-$release_version"
-npm run package:release
+release_dir="$PWD/native/output/release/$release_version"
+stem="Mac-Explorer-Native-$release_version-mac-arm64"
+python3 -I native/scripts/build.py &&
+  python3 -I native/scripts/package-release.py --output "$release_dir"
 ```
 
-复用现有脚本，不另造构建流程。脚本会构建前端与原生辅助程序、生成图标，固定使用 ad-hoc 签名，禁用证书自动发现和 Apple 公证，生成并检查以下产物：
+从 `native/output/Mac Explorer.app` 打包，不能使用 validation 构建。输出目录已存在时不要复用或覆盖旧产物；需要重建时为 `release_dir` 指定新的空闲路径。核对以下四个附件：
 
-- `release/adhoc-版本号/mac-arm64/Mac Explorer.app`
-- `Mac-Explorer-版本号-mac-arm64.dmg`
-- `Mac-Explorer-版本号-mac-arm64.zip`
-- `SHA256SUMS.txt`（DMG 与 ZIP 的 SHA-256）
+- `$stem.dmg`
+- `$stem.zip`
+- `SHA256SUMS-native.txt`（DMG 与 ZIP 的 SHA-256）
+- `install-native.sh`（与 `native/scripts/install-native.sh` 一致）
 
 目标为 Apple Silicon、macOS 13+，以当前构建配置为准。不能把 ad-hoc 签名写成 Developer ID 签名或已公证。构建完成后若又改了会进入应用的代码或版本元数据，必须重建产物。
 
@@ -40,8 +42,8 @@ npm run package:release
 “发布说明不写验证”只约束公开文案，不省略必要检查。
 
 - 使用本次改动已有的单元测试及相关 smoke；同一源码已通过的检查无需机械重跑。新代码、合并变更或失败需要针对性复查。
-- 确认最终打包版的相关路径可用。已有 smoke 支持通过 `EXPLORER_APP_PATH` 指定应用可执行文件；不要用开发版结果代替打包版结果。
-- 涉及系统剪贴板的测试串行执行。文件操作限临时目录；真实第三方应用测试与原生格式夹具测试分别记录，不能互相冒充。需要显示窗口的测试避免与手动操作同时进行。
+- 运行 `python3 -I native/scripts/check-native-install.py` 验证临时夹具。`python3 -I native/scripts/smoke.py --validation` 只做无窗口导航检查，不代表已验证发布包。
+- 在临时目录解压最终 ZIP，核对 Bundle ID `local.macexplorer.native-prototype`、版本、可执行文件 `Contents/MacOS/MacExplorerNative` 和签名。涉及剪贴板的测试串行执行；跳过需要可见窗口的检查并报告缺口。
 - 检查应用版本、应用及 DMG 签名、校验清单。保留失败信息并查明原因后恢复流程，不能隐藏失败后直接宣称通过。
 
 ## 按需安装本机
@@ -53,14 +55,14 @@ npm run package:release
 3. 使用已有离线安装入口，复用签名、版本、SHA-256、原子替换与失败恢复逻辑：
 
 ```sh
-MAC_EXPLORER_PREPARED_UPDATE="$release_dir" \
-MAC_EXPLORER_INSTALL_DIR=/Applications \
-MAC_EXPLORER_NO_OPEN=1 /bin/bash scripts/install.sh
+MAC_EXPLORER_NATIVE_PREPARED="$release_dir" \
+MAC_EXPLORER_NATIVE_INSTALL_DIR=/Applications \
+MAC_EXPLORER_NATIVE_NO_OPEN=1 /bin/bash native/scripts/install-native.sh
 ```
 
 安装脚本对同版本会跳过，不得把跳过当作已替换。本地修改版通常通过本次版本递增解决。不要擅自清空偏好、关闭 Gatekeeper 或移除隔离标记。
 
-安装后核对安装版与发布产物 `Contents/Resources/app.asar` 哈希、签名及版本；执行与本次改动相关的安装版检查，重新启动日常应用。
+安装后核对安装版与发布 ZIP 中 `Contents/MacOS/MacExplorerNative` 的哈希、应用签名及版本；不启动应用。
 
 ## 提交与推送
 
@@ -92,7 +94,7 @@ git push --atomic origin main "$release_tag"
 
 Apple Silicon（M 系列）· macOS 13+。默认安装到 `/Applications/Mac Explorer.app`，保留偏好设置。
 
-附件提供 DMG、ZIP 和 SHA256SUMS.txt。使用 ad-hoc 临时签名，未经 Apple 公证；链接本次 tag 下 README 的安装说明。
+附件提供原生 DMG、ZIP、SHA256SUMS-native.txt 和 install-native.sh。使用 ad-hoc 临时签名，未经 Apple 公证；链接本次 tag 下 README 的安装说明。
 ```
 
 - 每个更新项就地署名。PR 使用 `（[#编号](PR链接)，[@作者](作者链接)）`；无 PR 的直接提交使用 `（[@作者](作者链接)，[短哈希](提交链接)）`。
@@ -106,14 +108,29 @@ Apple Silicon（M 系列）· macOS 13+。默认安装到 `/Applications/Mac Exp
 
 ```sh
 gh release create "$release_tag" \
-  "$release_dir/Mac-Explorer-$release_version-mac-arm64.dmg" \
-  "$release_dir/Mac-Explorer-$release_version-mac-arm64.zip" \
-  "$release_dir/SHA256SUMS.txt" \
+  "$release_dir/$stem.dmg" \
+  "$release_dir/$stem.zip" \
+  "$release_dir/SHA256SUMS-native.txt" \
+  "$release_dir/install-native.sh" \
   --repo qixiaoyu27/Mac-Explorer --verify-tag --draft \
   --title "$release_tag · 本次变化概述" --notes-file /tmp/mac-explorer-release-notes.md
 ```
 
-核对草稿正文、署名链接和三个附件的名称、上传状态、大小、SHA-256 digest 与本地产物一致后再发布。草稿按 tag 查询 REST endpoint 可能返回 404；用 `gh release view` 或 release 列表／ID 检查，不能因此重复创建。
+核对草稿正文、署名链接及四个附件的大小。以下检查比对已上传附件的文件名和 SHA-256，任一步失败均停止发布。草稿按 tag 查询 REST endpoint 可能返回 404；用 `gh release view` 或 release 列表／ID 检查，不能因此重复创建。
+
+```sh
+(
+  set -eo pipefail
+  cd "$release_dir"
+  shasum -a 256 -c SHA256SUMS-native.txt
+  local_sums=$(shasum -a 256 "$stem.dmg" "$stem.zip" SHA256SUMS-native.txt install-native.sh | LC_ALL=C sort)
+  remote_sums=$(gh release view "$release_tag" --repo qixiaoyu27/Mac-Explorer --json assets \
+    --jq '.assets[] | select(.state == "uploaded") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | LC_ALL=C sort)
+  diff -u <(printf '%s\n' "$local_sums") <(printf '%s\n' "$remote_sums")
+)
+```
+
+确认检查通过且已获正式发布授权后执行：
 
 ```sh
 gh release edit "$release_tag" --repo qixiaoyu27/Mac-Explorer --draft=false --latest
@@ -121,7 +138,7 @@ gh release view "$release_tag" --repo qixiaoyu27/Mac-Explorer \
   --json tagName,isDraft,isPrerelease,body,url,assets
 ```
 
-发布后重新打开 Release，确认保存的说明和署名链接正确，且为正式 latest。匿名读取官方 latest API，实际下载公开的 DMG、ZIP 和校验文件，对比本地与公开附件哈希；核对本次 tag 下 installer 与源码一致。失败时修复并复查，不能用“上传成功”代替“下载可用”。
+发布后重新打开 Release，确认保存的说明和署名链接正确，且为正式 latest。匿名读取官方 latest API，按安装器路径请求 `releases/latest/download/SHA256SUMS-native.txt`，确认重定向到本次 tag。下载四个公开附件，对比本地与公开附件哈希；核对本次 tag 下 installer 与源码一致。失败时修复并复查，不能用“上传成功”代替“下载可用”。
 
 恢复被中断的流程时先查看 tag、Release 的 draft 状态及已上传附件。正式版本已存在时按实际状态继续核对，不重复发布、不覆盖已有附件。完成后简短告知版本、Release 链接及已授权交付状态；只补充影响用户的实际限制。
 

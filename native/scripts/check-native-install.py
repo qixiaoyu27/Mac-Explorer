@@ -105,6 +105,38 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     canceled = confirm_install(b'\n')
     assert canceled.returncode == 0 and 'Installation canceled' in canceled.stdout
     assert_quarantined(destination)
+    # Exercise the README download path without contacting GitHub or using a prepared update.
+    commands = folder / 'commands'; commands.mkdir()
+    curl = commands / 'curl'
+    curl.write_text('''#!/bin/bash
+while [[ $# -gt 3 ]]; do shift; done
+echo "$1" >> "$REQUESTS"
+if [[ "$1" == */SHA256SUMS-native.txt && -n "$MANIFEST" ]]; then
+  exec /bin/cp "$MANIFEST" "$3"
+fi
+echo 'curl: (22) HTTP 404' >&2
+exit 22
+''')
+    curl.chmod(0o755)
+    requests = folder / 'requests'
+    online_env = dict(interactive_env, PATH=str(commands) + ':' + os.environ['PATH'],
+                      MAC_EXPLORER_NATIVE_PREPARED='', MAC_EXPLORER_PREPARED_UPDATE='', REQUESTS=str(requests))
+    releases = 'https://github.com/qixiaoyu27/Mac-Explorer/releases'
+    manifest_url = releases + '/latest/download/SHA256SUMS-native.txt'
+    archive_url = releases + '/download/v1.0.0/Mac-Explorer-Native-1.0.0-mac-arm64.zip'
+    for manifest, expected_urls, missing in [
+        ('', [manifest_url], 'SHA256SUMS-native.txt'),
+        (str(first / 'SHA256SUMS-native.txt'), [manifest_url, archive_url], archive_url.split('/')[-1]),
+    ]:
+        requests.write_text('')
+        failed = confirm_install(b'y\n', dict(online_env, MANIFEST=manifest))
+        assert failed.returncode != 0 and '安装失败' in failed.stderr and missing in failed.stderr, failed.stderr
+        assert 'awk:' not in failed.stderr and 'stat:' not in failed.stderr
+        assert requests.read_text().splitlines() == expected_urls
+        assert (destination / 'Contents/Info.plist').read_bytes() == before
+        assert_quarantined(destination)
+        checks += 1
+
     corrupt = prepared('1.0.0')
     (corrupt / 'SHA256SUMS-native.txt').write_text('0' * 64 + '  Mac-Explorer-Native-1.0.0-mac-arm64.zip\n')
     failed = confirm_install(b'y\n', dict(interactive_env, MAC_EXPLORER_NATIVE_PREPARED=str(corrupt)))
@@ -149,6 +181,8 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     run(['python3', str(root / 'scripts/package-release.py'), '--app', str(app), '--output', str(artifacts)])
     entries = (artifacts / 'SHA256SUMS-native.txt').read_text().splitlines()
     assert len(entries) == 2
+    assert {line.split('  ')[1] for line in entries} == {f'Mac-Explorer-Native-1.2.3-mac-arm64.{ext}' for ext in ('zip', 'dmg')}
+    assert (artifacts / 'install-native.sh').read_bytes() == installer.read_bytes()
     for line in entries:
         digest, name = line.split('  ')
         assert hashlib.sha256((artifacts / name).read_bytes()).hexdigest() == digest
@@ -176,7 +210,6 @@ with tempfile.TemporaryDirectory(prefix='explorer-native-install-checks-') as te
     saved_preferences = preferences.read_bytes()
     same_version = prepared('1.1.0')
     # A failed final rename must restore the legacy bundle.
-    commands = folder / 'commands'; commands.mkdir()
     fail_move = commands / 'mv'
     fail_move.write_text('#!/bin/bash\nif [[ "$1" == */.mac-explorer-native.*/"Mac Explorer.app" ]]; then exit 1; fi\nexec /bin/mv "$@"\n')
     fail_move.chmod(0o755)
