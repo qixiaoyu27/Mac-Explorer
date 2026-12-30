@@ -1315,7 +1315,9 @@ enum VerifiedTransfer {
       try FileTransferControl.measure(hooks.control, "copy.entries", phase: .copying) {
         let sourceUsesSidecars = try AppleDoubleCompanion.usesSidecars(source.parent.fd.raw)
         if direct || hooks.descriptorCopy || sourceUsesSidecars || hooks.control?.serverSideCopy?.isCandidate(source: source.url, destination: payload.url) == true {
-          if try payload.copyReserved(source, nodes: before, hooks: hooks, moving: move, owned: &owned) { warning = NL("部分文件属性无法保留：{0}", output.path) }
+          if try payload.copyReserved(source, nodes: before, hooks: hooks, moving: move, owned: &owned) {
+            warning = move ? NL("部分文件属性无法保留：{0}", output.path) : NL("已复制，但部分属性未保留：{0}", output.path)
+          }
         } else if let copy = hooks.copy { try copy(source.url, payload.url) }
         else if try NativeTransferCopy.copy(source.url, to: payload.url, total: before.filter { $0.stamp.type == S_IFREG }.reduce(0) { $0 + $1.stamp.size }, control: hooks.control, moving: move, recursive: !PerfConfig.o7BatchTransferAndTrash || before.first?.stamp.type == S_IFDIR) { warning = NL("部分文件属性无法保留：{0}", output.path) }
       }

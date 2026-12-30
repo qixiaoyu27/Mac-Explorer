@@ -6,6 +6,44 @@ private struct MetadataCheckFailure: LocalizedError {
   init(_ description: String) { errorDescription = description }
 }
 
+// Inject a refusal at a real XATTR start so copyfile_state_get still supplies the name.
+private final class XattrRefusal {
+  static let name = "com.apple.metadata:Fixture"
+  var original: copyfile_callback_t!
+  var context: UnsafeMutableRawPointer?
+  var refused = 0
+  var skipped = 0
+  private static let callback: copyfile_callback_t = { what, stage, state, src, dst, context in
+    guard let context, let state else { return COPYFILE_QUIT }
+    let test = Unmanaged<XattrRefusal>.fromOpaque(context).takeUnretainedValue()
+    let action = test.original(what, stage, state, src, dst, test.context)
+    var name: UnsafePointer<CChar>?
+    guard what == COPYFILE_COPY_XATTR, stage == COPYFILE_START,
+          copyfile_state_get(state, UInt32(COPYFILE_STATE_XATTRNAME), &name) == 0,
+          let name, String(cString: name) == XattrRefusal.name else { return action }
+    if action == COPYFILE_SKIP { test.skipped += 1; return action }
+    test.refused += 1
+    errno = EPERM
+    return test.original(what, COPYFILE_ERR, state, src, dst, test.context) == COPYFILE_CONTINUE ? COPYFILE_SKIP : COPYFILE_QUIT
+  }
+
+  func copy(_ from: Int32, _ to: Int32, _ state: copyfile_state_t, _ flags: copyfile_flags_t) -> Int32 {
+    var function: UnsafeRawPointer?
+    guard copyfile_state_get(state, UInt32(COPYFILE_STATE_STATUS_CB), &function) == 0,
+          copyfile_state_get(state, UInt32(COPYFILE_STATE_STATUS_CTX), &context) == 0, let function else { errno = EINVAL; return -1 }
+    original = unsafeBitCast(function, to: copyfile_callback_t.self)
+    copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(Self.callback, to: UnsafeRawPointer.self))
+    copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(self).toOpaque())
+    defer {
+      let code = errno
+      copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), function)
+      copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), context)
+      errno = code
+    }
+    return fcopyfile(from, to, state, flags)
+  }
+}
+
 @main
 struct MetadataTransferChecks {
   static let fm = FileManager.default
@@ -544,6 +582,61 @@ struct MetadataTransferChecks {
       let result=transfer(file,target,hooks:hooks)
       try check(result.errors.isEmpty && !exists(file) && (try Data(contentsOf:dest))==Data("OK".utf8),"descriptor copying also supports an exclusively published private payload")
       try check(try dates(dest)==before && clean(target),"descriptor staging preserves dates and cleans its private payload")
+    }
+    do {
+      let (file,_,dest) = try fixture("parallel-attribute-alerts")
+      let problem = FileTransferProblem(source: file, destination: dest, message: "fixture", propertyLoss: true)
+      let sheet = NSLock()
+      var prompts = 0
+      let control = FileTransferControl(onProblem: { _ in
+        // Like the panel, reject a second sheet while the first one is pending.
+        guard sheet.try() else { return .cancel }
+        defer { sheet.unlock() }
+        prompts += 1
+        usleep(2_000)
+        return .continueWithoutProperties
+      })
+      DispatchQueue.concurrentPerform(iterations: 8) { _ in _ = control.decide(problem) }
+      try check(prompts == 8 && !control.isCancelled, "Parallel workers queue their property alerts instead of cancelling the batch")
+      let cancelled = FileTransferControl(onProblem: { _ in prompts += 1; return .cancel })
+      DispatchQueue.concurrentPerform(iterations: 8) { _ in _ = cancelled.decide(problem) }
+      try check(prompts == 9 && cancelled.isCancelled, "Queued decisions respect cancellation without presenting more sheets")
+    }
+    for behavior in ["continue", "replay", "persistent", "io-error", "skip", "cancel", "move", "local"] {
+      let (file,target,dest) = try fixture("smb-attribute-" + behavior), before = try dates(file)
+      let refusal = XattrRefusal()
+      for name in [XattrRefusal.name, "local.macexplorer.keep"] {
+        guard setxattr(file.path, name, "x", 1, 0, 0) == 0 else { throw VerifiedTransfer.posix() }
+      }
+      var hooks = unsupported(), dataCalls = 0, metadataCalls = 0, problems = [FileTransferProblem]()
+      hooks.nativeCopy.synchronizedMetadata = behavior != "local"
+      hooks.nativeCopy.descriptorCopy = { from,to,state,flags in
+        if flags & copyfile_flags_t(COPYFILE_DATA) != 0 { dataCalls += 1 }
+        guard flags & copyfile_flags_t(COPYFILE_XATTR) != 0 else { return fcopyfile(from,to,state,flags) }
+        metadataCalls += 1
+        let result = refusal.copy(from,to,state,flags)
+        if result == 0 && (behavior == "persistent" || metadataCalls == 1 && ["replay", "io-error"].contains(behavior)) {
+          errno = behavior == "io-error" ? EIO : EPERM; return -1
+        }
+        return result
+      }
+      hooks.control = FileTransferControl(onProblem: { problem in
+        problems.append(problem)
+        if behavior == "cancel" { return .cancel }
+        return problem.propertyLoss && ["continue", "replay", "persistent", "io-error"].contains(behavior) ? .continueWithoutProperties : .skip
+      })
+      let result = transfer(file,target,move:behavior == "move",hooks:hooks)
+      let eligible = behavior != "move" && behavior != "local"
+      try check(problems.first?.propertyLoss == true && problems.first?.smbCopyAttribute == (eligible ? XattrRefusal.name : nil), "\(behavior): only SMB copies offer scoped consent")
+      try check(dataCalls == 1 && refusal.refused == 1 && metadataCalls == (["replay", "persistent"].contains(behavior) ? 2 : 1), "\(behavior): never repeat DATA or retry unrelated errors")
+      try check(getxattr(file.path, XattrRefusal.name, nil, 0, 0, 0) == 1 && result.consumedMoveSources.isEmpty, "\(behavior): source and its metadata survive")
+      if behavior == "continue" || behavior == "replay" {
+        try check(result.succeeded == [dest] && result.changes.count == 1 && problems.count == 1 && result.transfers.first?.datesVerified == true, "\(behavior): accepted copy is verified and undoable")
+        try check(try Data(contentsOf: dest) == Data("OK".utf8) && dates(dest) == before && result.errors.count == 1, "\(behavior): preserve bytes, dates and loss warning")
+        try check(getxattr(dest.path, "local.macexplorer.keep", nil, 0, 0, 0) == 1 && getxattr(dest.path, XattrRefusal.name, nil, 0, 0, 0) < 0 && refusal.skipped == (behavior == "replay" ? 1 : 0), "\(behavior): omit only the refused attribute")
+      } else {
+        try check(result.succeeded.isEmpty && !exists(dest) && (try clean(target)), "\(behavior): no incomplete destination")
+      }
     }
     // Simulate a transient xattr syscall failure through the real copyfile callback.
     // DATA is real; only the first metadata syscall is injected.

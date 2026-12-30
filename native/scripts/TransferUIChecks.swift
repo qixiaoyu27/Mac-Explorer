@@ -268,6 +268,33 @@ private final class DelayedFileURL: NSObject, NSPasteboardItemDataProvider {
     browser.runTransferOperation(panel: next) { control in FileActions.transfer([file], to: empty, move: false, control: control) }
     try await until { !browser.busy && fm.fileExists(atPath: empty.appendingPathComponent("item.txt").path) }
     try check(try Data(contentsOf: empty.appendingPathComponent("item.txt")) == Data("source".utf8), "A new transfer succeeds in the same browser after collision cancellation")
+    do {
+      let panel = NativeTransferPanel(parent: nil, showsWindows: false)
+      let name = "com.apple.provenance"
+      func refusal(_ attribute: String, moving: Bool = false) -> FileTransferProblem {
+        FileTransferProblem(source: file, destination: existing, message: attribute, propertyLoss: true, moving: moving, smbCopyAttribute: attribute)
+      }
+      var replies = [FileTransferDecision]()
+      for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
+        panel.problem(refusal(name)) { replies.append($0) }
+        guard let alert = panel.pendingAlert?.0 else { throw NativeSmoke.Failure(description: "Missing SMB attribute consent sheet") }
+        try check(alert.suppressionButton?.state == .off, "Remembering an SMB attribute refusal requires explicit opt-in")
+        alert.suppressionButton?.state = .on
+        panel.resolve(alert, response: response)
+      }
+      panel.problem(refusal(name)) { replies.append($0) }
+      try check(replies == [.retry, .continueWithoutProperties, .continueWithoutProperties] && panel.pendingAlert == nil, "Only Copy anyway remembers the refused attribute for this transfer")
+      panel.problem(refusal("com.apple.FinderInfo")) { replies.append($0) }
+      try check(panel.pendingAlert != nil, "A different attribute still asks for consent")
+      if let alert = panel.pendingAlert?.0 { panel.resolve(alert, response: .alertThirdButtonReturn) }
+      panel.problem(refusal(name, moving: true)) { replies.append($0) }
+      try check(panel.pendingAlert?.0.showsSuppressionButton == false, "A move never reuses the copy exception")
+      panel.close()
+      let fresh = NativeTransferPanel(parent: nil, showsWindows: false)
+      fresh.problem(refusal(name)) { replies.append($0) }
+      try check(fresh.pendingAlert != nil, "SMB attribute consent never carries over to another transfer")
+      fresh.close()
+    }
     for login in [false, true] {
       let panel = NativeTransferPanel(parent: nil, showsWindows: false); panel.control = FileTransferControl()
       var replies = 0
